@@ -30,7 +30,7 @@ Chaque liaison est un environnement PlatformIO distinct (la carte n'active pas l
 3. Lancer BLE-Companion, appuyer sur **Démarrer** (accepter Bluetooth et position). L'appli trouve la carte toute seule, s'y connecte et lui écrit la position une fois par seconde. La page Liaison passe à « Téléphone : connecté ».
 4. Perte de liaison : la carte se remet à s'annoncer ; l'appli se reconnecte seule. BTN4 (BOOT) maintenu 5 s : déconnecte le téléphone (pour en utiliser un autre).
 
-Protocole : [`common/ble/PROTOCOL.md`](../common/ble/PROTOCOL.md). Côté carte : `blelink.cpp` (NimBLE) et `blesample.h` (message → `PhoneSample`).
+Protocole : [`common/ble/PROTOCOL.md`](../common/ble/PROTOCOL.md). Côté carte : `common/src/blelink.h` (NimBLE, partagé avec la CYD et l'ONX2432G028) et `common/src/blesample.h` (message → `PhoneSample`).
 
 ### Wi-Fi (`dashboard`) avec SensorServer
 
@@ -67,19 +67,19 @@ La PSRAM n'est pas activée pour l'instant (aucun besoin, sprites plus rapides e
 
 ## Organisation
 
+`phonefix.h` (position du téléphone → Fix), `blesample.h` et `blelink.h` sont dans `common/src` : la CYD et l'ONX2432G028 s'en servent aussi.
+
 ```
 src/dashboard/
   main.cpp        pages, boutons, boucle (cœur 1)
   config.h        broches, seuils de vitesse et de jauge
-  phonefix.h      position du téléphone -> Fix (équivalent de gpsfix.h de la CYD)
   speed.h         vitesse filtrée, statistiques du trajet, échelle de la jauge
   buttons.h       antirebond, appui court / long / très long
   status.h        barre d'état (précision du point au lieu du nombre de satellites)
   mapboard.h      pièces que la page carte commune attend de la T4 : pas de boussole, thème fixe, destination, carte SD (HSPI)
   phonelink.*     tâche Wi-Fi + WebSocket SensorServer (cœur 0)  [variante Wi-Fi]
   phone/          portail captif, mémorisation des réseaux, recherche de SensorServer  [variante Wi-Fi]
-  blelink.cpp     périphérique BLE (NimBLE) : service BikeCopilot, écriture Feed -> PhoneSample  [variante BLE]
-  blesample.h     message BLE GPS_FIX -> PhoneSample (logique pure, testée sur PC)
+  blelink.cpp     adaptateur vers common/src/blelink.h (périphérique BLE NimBLE)  [variante BLE]
 test/host/        tests et simulateur sur PC (voir ci-dessous)
 ```
 

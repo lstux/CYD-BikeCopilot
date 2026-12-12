@@ -1,6 +1,8 @@
 # BikeCopilot — CYD (ESP32-2432S028)
 
-Compteur / tableau de bord de vélo sur une carte **ESP32-2432S028 (« Cheap Yellow Display »)** avec un module GPS et une boussole QMC5883.
+Compteur / tableau de bord de vélo sur une carte **ESP32-2432S028 (« Cheap Yellow Display »)** avec un module GPS et une boussole QMC5883 (tous deux optionnels), et/ou la position du téléphone en Bluetooth LE.
+
+Le tableau de bord est commun avec l'[ONX2432G028](../ONX2432G028/README.md) : `common/src/touchdash.h`. Ce dossier ne contient plus que le matériel de la CYD (`config.h`, `main.cpp`, `touch_xpt2046.h`).
 
 > État : prototype. Le câblage (GPS, I2C, boussole) est validé sur le matériel. La jauge, la boussole et la page carte (SD, tuiles) fonctionnent ; trajets, réglages et thème clair de la carte sont à valider.
 >
@@ -14,7 +16,7 @@ Compteur / tableau de bord de vélo sur une carte **ESP32-2432S028 (« Cheap Yel
 | 2. Direction | boussole tournante (haut = sens de marche), flèche vers la destination, distance à vol d'oiseau | codée |
 | 3. Carte | tuiles OSM depuis la carte SD (thème sombre / clair), centrée sur la position, trace GPX, prochain virage, distance restante | codée, testée |
 | 4. Trajets | liste des trajets enregistrés, détail avec stats et courbes vitesse / altitude | codée, non testée |
-| 5. Réglages | journal on/off, fuseau horaire, échelle mini de la jauge, fin de trajet, calibrations | codée, non testée |
+| 5. Réglages | journal on/off, fin de trajet, fuseau horaire, échelle mini de la jauge, thème de la carte, source de la position, boussole, domicile | codée, non testée |
 
 ### Tactile
 
@@ -22,11 +24,18 @@ Compteur / tableau de bord de vélo sur une carte **ESP32-2432S028 (« Cheap Yel
 - **Page carte** : glisser pour déplacer la vue, boutons + / − pour le zoom, appui long = « Destination ici » / « Domicile ici » (voir plus bas).
 - **Pages compteur et direction** : appui long (~1 s) = fenêtre « Remettre à zéro ? » (confirmation).
 - **Page trajets** : toucher un trajet pour voir le détail (toucher l'en-tête ou glisser pour revenir) ; flèches ▲ ▼ pour défiler.
-- **Page réglages** : toucher les boutons (journal, fuseau, échelle de la jauge, terminer le trajet, calibrations).
+- **Page réglages** : toucher les boutons (journal, fuseau, échelle de la jauge, terminer le trajet, thème, position, boussole, domicile).
 - **Calibration** : automatique au premier démarrage (toucher 3 croix : haut-gauche, haut-droite, bas-droite), mémorisée. Pour recommencer : appui de plus de 4 s sur BOOT.
 - Le tactile (XPT2046, IO25/32/39/33/36) est lu en SPI logiciel, car l'écran et la SD occupent déjà les deux bus matériels.
 
 Bouton BOOT : appui court = page suivante, appui long (> 1 s) = remise à zéro du trajet (sur la page carte : zoom suivant, 13 à 17).
+
+### Position : GPS et/ou téléphone
+
+Réglages → **Position** : *Auto* (GPS de la carte d'abord, le téléphone prend le relais sans fix), *GPS* ou *Tél.*
+Le téléphone envoie sa position avec l'appli [BLE-Companion](../BLE-Companion/README.md) ; la CYD s'annonce sous le nom `BikeCopilot-CYD-XXXX`. En mode *GPS*, le Bluetooth n'est pas démarré (plus de mémoire libre).
+
+Le GPS est optionnel et sa vitesse est trouvée toute seule (38400, 9600, 115200… bauds). Un GPS u-blox (BN-220, BN-180…) peut aussi être configuré au démarrage (38400 bauds, 5 Hz, trames RMC et GGA seulement) : il faut pour cela relier le RX du GPS à une broche libre de la CYD et la mettre dans `GPS_TX_PIN` (`config.h`), car IO35 est une entrée seule.
 
 ### Journal des trajets
 
@@ -116,7 +125,8 @@ Réglages dans `src/dashboard/config.h` : destination (`DEST_LAT`, `DEST_LON`), 
 
 - Boussole : calibration à chaud (tourner la carte sur elle-même), non sauvegardée, cap à plat sans compensation d'inclinaison.
 - Initialisation du QMC5883P écrite d'après la datasheet : le module répond en `0x2C`, mais la lecture du cap reste à valider.
-- IO35 est en entrée seule (réception uniquement) : pas de configuration du GPS possible (cadence, constellations) sans souder un fil sur une autre broche.
+- IO35 est en entrée seule : la configuration automatique du GPS demande un fil vers une autre broche (`GPS_TX_PIN`).
+- Bluetooth et cartes en mémoire : la CYD n'a pas de PSRAM. Si une page affiche « Mémoire insuffisante » en mode *Auto* ou *Tél.*, choisir *GPS* et redémarrer.
 
 ## Licence
 

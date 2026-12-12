@@ -9,12 +9,14 @@
 // --- fausses données pour les pages qui lisent l'état global (Réglages) ---
 static const int NB_PAGES = 5;
 static TFT_eSPI tft;
-struct FakeLoc { bool isValid() { return true; } uint32_t age() { return 0; } double lat() { return 48.1; } double lng() { return 2.3; } };
-struct FakeGps { FakeLoc location; } gps;
+#include "fix.h"
+static Fix fix;  // position retenue (possrc.h sur le matériel)
+struct FakeCompass { bool ok() const { return true; } } compass;
 struct TripLogger { enum State { IDLE, PENDING, ACTIVE }; State st = ACTIVE; State state() const { return st; } void finish() {} } logger;
 struct FakeTrip { double distM = 12400; } trip;
 #include "settings.h"
 static Settings cfg;
+#define PM_PHONE_SIM 2
 static int ldrRaw = 1830;  // lecture de la photorésistance (maptheme.h sur le matériel)
 static void updateDestination() {}
 #include "settingspage.h"
@@ -130,8 +132,22 @@ int main(int argc, char **argv) {
   hud::statusBar(scr, st);
   cfg.tz = 2; cfg.gaugeMin = 15; cfg.logOn = true; cfg.homeOk = true; cfg.homeLat = 48.1234; cfg.homeLon = 2.3456;
   cfg.mapTheme = MT_AUTO;
+  fix.valid = true; fix.lat = 48.1; fix.lon = 2.3; fix.sats = 9;
+  strcpy(posNote, "GPS 9 sat");
   settingsEnter();
   save(tft, dir, "settings");
+
+  // --- réglages, position du téléphone et batterie (ONX2432G028) ---
+  {
+    hud::Status ph = st;
+    ph.bars = 3; strcpy(ph.info, "tél. 6 m"); ph.batt = 72;
+    cfg.posMode = PM_PHONE_SIM;
+    strcpy(posNote, "tél. connecté");
+    settingsEnter();
+    hud::statusBar(scr, ph);
+    save(tft, dir, "settings_phone");
+    cfg.posMode = 0;
+  }
 
   // --- trajets (liste) ---
   {

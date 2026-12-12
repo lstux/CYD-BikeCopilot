@@ -1,0 +1,85 @@
+name: Firmware (compilation)
+
+# Compile chaque firmware (PlatformIO) et lance les tests sur PC de la logique commune.
+# Les binaires (bootloader, table de partitions, appli) sont publiés en artefacts ; la page de flash en ligne
+# est construite par le workflow « Site » (pages.yml).
+on:
+  push:
+    paths:
+      - "CYD/**"
+      - "ONX2432G028/**"
+      - "Lilygo-T4/**"
+      - "common/**"
+      - ".github/workflows/firmware.yml"
+  pull_request:
+    paths:
+      - "CYD/**"
+      - "ONX2432G028/**"
+      - "Lilygo-T4/**"
+      - "common/**"
+      - ".github/workflows/firmware.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Logique commune (choix de la source de position)
+        run: sh common/test/run.sh
+      - name: Logique de la T4 (téléphone, vitesse, boutons)
+        run: sh Lilygo-T4/test/host/run.sh
+
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # une carte en échec ne masque pas le résultat des autres
+      matrix:
+        include:
+          - name: onx2432g028
+            dir: ONX2432G028
+            env: dashboard
+          - name: cyd
+            dir: CYD
+            env: dashboard
+          - name: t4-ble
+            dir: Lilygo-T4
+            env: dashboard-ble
+          - name: t4-wifi
+            dir: Lilygo-T4
+            env: dashboard
+    env:
+      BUILD: ${{ matrix.dir }}/.pio/build/${{ matrix.env }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ matrix.name }}-${{ hashFiles(format('{0}/platformio.ini', matrix.dir)) }}
+          restore-keys: pio-${{ matrix.name }}-
+      - name: Installe PlatformIO
+        run: python -m pip install --upgrade platformio
+      # Les erreurs de compilation sont aussi publiées en annotations (lisibles sans ouvrir les journaux).
+      - name: Compile
+        run: |
+          set -o pipefail
+          pio run -d ${{ matrix.dir }} -e ${{ matrix.env }} 2>&1 | tee build.log || {
+            grep -E "error|undefined reference|\*\*\*" build.log | head -25 | cut -c1-400 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+      - name: Tailles
+        run: ls -l $BUILD/*.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.name }}
+          path: |
+            ${{ env.BUILD }}/firmware.bin
+            ${{ env.BUILD }}/partitions.bin
+            ${{ env.BUILD }}/bootloader.bin
+          if-no-files-found: error

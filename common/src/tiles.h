@@ -4,7 +4,7 @@
 // c'est-à-dire exactement l'ordre des octets d'un sprite TFT_eSPI en 16 bits : on peut donc
 // lire une ligne de la tuile directement dans la mémoire du sprite, sans conversion.
 #include <Arduino.h>
-#include <SD.h>
+#include "sdfs.h"
 
 class TileCache {
  public:
@@ -56,7 +56,7 @@ class TileCache {
     if (victim->f) victim->f.close();
     char path[48];
     snprintf(path, sizeof(path), "%s/%d/%d/%d.raw", dir_, z, x, y);
-    victim->f = SD.open(path, FILE_READ);
+    victim->f = SDFS.open(path, FILE_READ);
     victim->ok = (bool)victim->f;
     victim->z = z;
     victim->x = x;

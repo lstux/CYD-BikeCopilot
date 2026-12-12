@@ -8,7 +8,7 @@
 //
 // Ce fichier est inclus par main.cpp, après la définition de tft, fix, compass, col::, destLat/destLon,
 // sdOk (carte SD montée), mapLight, currentKmh() et pollGps().
-#include <SD.h>
+#include "sdfs.h"
 #include <SPI.h>
 #include "tiles.h"
 #include "track.h"
@@ -95,7 +95,7 @@ static void mapUseTheme(bool light) {
   if (!sdOk) return;
   const char *want = light ? "/tiles_light" : "/tiles_dark";
   const char *other = light ? "/tiles_dark" : "/tiles_light";
-  const char *d = SD.exists(want) ? want : (SD.exists(other) ? other : "/tiles");
+  const char *d = SDFS.exists(want) ? want : (SDFS.exists(other) ? other : "/tiles");
   if (strcmp(d, tiles.dir()) != 0) {
     tiles.setDir(d);
     tcState = 0;
@@ -104,7 +104,7 @@ static void mapUseTheme(bool light) {
   for (int i = 0; i < 5; i++) {
     char z[24];
     snprintf(z, sizeof(z), "%s/%d", d, MAP_ZOOMS[i]);
-    zoomAvail[i] = SD.exists(z);
+    zoomAvail[i] = SDFS.exists(z);
   }
   if (!zoomAvail[mapZoomIdx]) {
     int best = -1;
@@ -137,7 +137,7 @@ static bool tilesCenter(double &lat, double &lon) {
     if (!sdOk) return false;
     char dir16[24];
     snprintf(dir16, sizeof(dir16), "%s/16", tiles.dir());
-    File d = SD.open(dir16);
+    File d = SDFS.open(dir16);
     if (!d) return false;
     int minX = 1 << 30, maxX = -1, minY = 1 << 30, maxY = -1;
     File e = d.openNextFile();

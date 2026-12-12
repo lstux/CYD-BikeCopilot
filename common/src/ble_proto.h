@@ -29,6 +29,7 @@ enum BleBoardKind : uint8_t {
   BLE_BOARD_CYD = 1,
   BLE_BOARD_LILYGO_T4 = 2,
   BLE_BOARD_WAVESHARE_C6 = 3,
+  BLE_BOARD_ONX2432G028 = 4,
   BLE_BOARD_OTHER = 255,
 };
 

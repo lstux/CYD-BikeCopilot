@@ -78,6 +78,7 @@ object BikeProto {
                 1 -> "CYD"
                 2 -> "LilyGO T4"
                 3 -> "Waveshare C6"
+                4 -> "ONX2432G028"
                 else -> "carte inconnue"
             }
     }

@@ -1,0 +1,58 @@
+name: Site (présentation, documentation et flash en ligne)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-site-${{ hashFiles('*/platformio.ini') }}
+          restore-keys: pio-site-
+      # Une carte qui ne compile pas n'empêche pas de publier les autres (avertissement dans le résumé).
+      - name: Compile les firmwares
+        run: |
+          python -m pip install --upgrade platformio markdown
+          pio run -d ONX2432G028 -e dashboard || echo "::warning::ONX2432G028 : échec de compilation"
+          pio run -d CYD -e dashboard || echo "::warning::CYD : échec de compilation"
+          pio run -d Lilygo-T4 -e dashboard-ble -e dashboard || echo "::warning::T4 : échec de compilation"
+      - name: Assemble le site (pages et flash en ligne)
+        run: tools/build_site.sh
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

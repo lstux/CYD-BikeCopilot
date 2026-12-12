@@ -7,6 +7,11 @@
 // Thème de la carte : Auto = selon la photorésistance
 enum MapTheme { MT_AUTO, MT_DARK, MT_LIGHT };
 
+// Source de la position : voir possrc.h (PM_AUTO = GPS de la carte, sinon téléphone)
+#ifndef POS_MODE_DEFAULT
+#define POS_MODE_DEFAULT 0
+#endif
+
 // Source de la destination (page Direction et guidage sur la carte)
 enum DestMode { DM_AUTO, DM_HOME, DM_TRACK, DM_POINT };
 
@@ -20,6 +25,7 @@ struct Settings {
   bool pointOk = false;           // point choisi sur la carte ou fin de trajet
   double pointLat = 0, pointLon = 0;
   int mapTheme = MT_DARK;         // thème de la carte (tuiles tiles_dark / tiles_light)
+  int posMode = POS_MODE_DEFAULT; // source de la position : 0 auto, 1 GPS, 2 téléphone (possrc.h)
 
   void load() {
     Preferences p;
@@ -35,11 +41,13 @@ struct Settings {
     pointLat = p.getDouble("plat", 0);
     pointLon = p.getDouble("plon", 0);
     mapTheme = p.getInt("mtheme", MT_DARK);
+    posMode = p.getInt("pmode", POS_MODE_DEFAULT);
     p.end();
     if (tz < -12 || tz > 14) tz = TZ_OFFSET_H;
     if (gaugeMin < 5 || gaugeMin > 30 || gaugeMin % 5) gaugeMin = GAUGE_MIN_MAX;
     if (destMode < DM_AUTO || destMode > DM_POINT) destMode = DM_AUTO;
     if (mapTheme < MT_AUTO || mapTheme > MT_LIGHT) mapTheme = MT_DARK;
+    if (posMode < 0 || posMode > 2) posMode = POS_MODE_DEFAULT;
   }
 
   void save() {
@@ -56,6 +64,7 @@ struct Settings {
     p.putDouble("plat", pointLat);
     p.putDouble("plon", pointLon);
     p.putInt("mtheme", mapTheme);
+    p.putInt("pmode", posMode);
     p.end();
   }
 };

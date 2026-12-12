@@ -3,7 +3,7 @@
 Standard commun entre l'appli Android [BLE-Companion](../../BLE-Companion/README.md) et les cartes (T4, Waveshare C6, CYD…).
 Les cartes ne font que **s'annoncer et recevoir** ; le téléphone est le *central* : il scanne, se connecte, et écrit.
 
-Implémentation de référence côté carte : [`../src/ble_proto.h`](../src/ble_proto.h) (UUID, décodage). Premier firmware qui l'utilise : [Lilygo-T4](../../Lilygo-T4/README.md) (`blelink.cpp`, environnement `dashboard-ble`).
+Implémentation de référence côté carte : [`../src/ble_proto.h`](../src/ble_proto.h) (UUID, décodage). Côté carte, la liaison est dans [`../src/blelink.h`](../src/blelink.h), utilisée par la [T4](../../Lilygo-T4/README.md) (environnement `dashboard-ble`), la [CYD](../../CYD/README.md) et l'[ONX2432G028](../../ONX2432G028/README.md).
 Test : `g++ -std=c++17 -I common/src common/tools/ble_proto_test.cpp -o /tmp/ble_proto_test && /tmp/ble_proto_test`.
 
 ## Rôles
@@ -95,7 +95,7 @@ Charge utile v1 : **20 octets** (message complet : 22 octets).
 |---|---|---|
 | 0 | 1 | version majeure du protocole (`1`) |
 | 1 | 1 | version mineure (`0`) |
-| 2 | 1 | type de carte : `0` inconnu, `1` CYD, `2` Lilygo T4 v1.3, `3` Waveshare C6 1.47″, `255` autre |
+| 2 | 1 | type de carte : `0` inconnu, `1` CYD, `2` Lilygo T4 v1.3, `3` Waveshare C6 1.47″, `4` Open Nextion ONX2432G028, `255` autre |
 | 3 | 1 | `n` : nombre de types de message acceptés dans *Feed* |
 | 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX) |
 

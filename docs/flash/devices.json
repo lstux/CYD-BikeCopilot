@@ -1,0 +1,50 @@
+{
+  "devices": [
+    {
+      "id": "onx2432g028",
+      "name": "Open Nextion ONX2432G028 (ESP32-S3, 2,8″ tactile)",
+      "manifest": "./onx2432g028/manifest.json",
+      "needs": "la carte et un câble USB-C de données branché sur sa prise USB-C. Le GPS BN-220 peut rester branché sur le connecteur UART1.",
+      "steps": [
+        "Ferme tout moniteur série, branche la carte, clique sur le bouton puis choisis le port.",
+        "Première installation : coche « Erase device ». Mise à jour : laisse-la décochée pour garder les réglages (domicile, étalonnage du tactile…).",
+        "Au premier démarrage, touche les trois croix pour étalonner le tactile."
+      ],
+      "tip": "La connexion échoue ? Maintiens BOOT, appuie sur RST, relâche RST puis BOOT, et recommence. À la fin, appuie sur RST."
+    },
+    {
+      "id": "cyd",
+      "name": "CYD ESP32-2432S028 (2,8″ tactile résistif)",
+      "manifest": "./cyd/manifest.json",
+      "needs": "la CYD et un câble micro-USB (ou USB-C selon la version) de données.",
+      "steps": [
+        "Ferme tout moniteur série, branche la carte, clique sur le bouton puis choisis le port.",
+        "Première installation : coche « Erase device ». Mise à jour : laisse-la décochée pour garder les réglages et l'étalonnage du tactile.",
+        "Le Bluetooth est maintenant inclus : une CYD flashée avant demande peut-être un nouvel étalonnage (BOOT 4 s)."
+      ],
+      "tip": "La connexion échoue ? Maintiens BOOT, appuie sur RST, relâche RST puis BOOT, et recommence."
+    },
+    {
+      "id": "t4-ble",
+      "name": "LilyGO T4 V1.3 · téléphone en Bluetooth LE",
+      "manifest": "./t4-ble/manifest.json",
+      "needs": "la T4 et un câble micro-USB de données. Position envoyée par l'appli Android BLE-Companion.",
+      "steps": [
+        "Ferme tout moniteur série, branche la carte, clique sur le bouton puis choisis le port.",
+        "Mise à jour : laisse « Erase device » décochée pour garder les réglages."
+      ],
+      "tip": "La connexion échoue ? Maintiens le bouton BOOT (IO0) pendant le début du flash."
+    },
+    {
+      "id": "t4-wifi",
+      "name": "LilyGO T4 V1.3 · téléphone en Wi-Fi (SensorServer)",
+      "manifest": "./t4-wifi/manifest.json",
+      "needs": "la T4 et un câble micro-USB de données. Position envoyée par l'appli Android SensorServer.",
+      "steps": [
+        "Ferme tout moniteur série, branche la carte, clique sur le bouton puis choisis le port.",
+        "Mise à jour : laisse « Erase device » décochée pour garder le réseau Wi-Fi enregistré."
+      ],
+      "tip": "La connexion échoue ? Maintiens le bouton BOOT (IO0) pendant le début du flash."
+    }
+  ]
+}

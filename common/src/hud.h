@@ -50,20 +50,37 @@ struct Status {
   bool fix = false;
   int rec = 0;  // 0 : rien, 1 : départ détecté, 2 : trajet en cours
   char clock[8] = "--:--";
+  int bars = -1;      // >= 0 : nombre de barres imposé (position du téléphone : d'après la précision)
+  char info[18] = "";  // non vide : remplace « N sat » (ex. « tél. 6 m », « attente tél. »)
+  int batt = -1;      // >= 0 : charge de la batterie en %, affichée à gauche de l'heure
 };
 
 static void statusBar(const Surf &s, const Status &st, bool clear = true) {
   if (clear) rect(s, 0, 0, 320, 20, col::BG);
-  int lit = st.fix ? (st.sats + 2) / 3 : 0;
+  int lit = st.bars >= 0 ? st.bars : (st.fix ? (st.sats + 2) / 3 : 0);
   if (lit > 4) lit = 4;
   for (int i = 0; i < 4; i++) {
     int h = 3 + 2 * i;
     rect(s, 5 + i * 5, 16 - h, 3, h, i < lit ? (st.fix ? col::OK : col::AMBER) : col::DOT);
   }
-  char b[16];
-  snprintf(b, sizeof(b), "%d sat", st.sats);
+  char b[20];
+  if (st.info[0]) snprintf(b, sizeof(b), "%s", st.info);
+  else snprintf(b, sizeof(b), "%d sat", st.sats);
   text(s, FONT_S11, 28, 15, b, col::SEC);
   int cw = text(s, FONT_S13, 316, 16, st.clock, col::TXT, AL_R);
+  if (st.batt >= 0) {  // batterie : pourcentage + petite pile, à gauche de l'heure (et du REC)
+    char p[8];
+    snprintf(p, sizeof(p), "%d%%", st.batt);
+    int bx = 316 - cw - 10 - (st.rec ? textWidth(FONT_S9, "REC", 1) + 18 : 0);
+    uint16_t c = st.batt <= 15 ? col::RED : (st.batt <= 30 ? col::AMBER : col::SEC);
+    int pw = text(s, FONT_S11, bx, 15, p, c, AL_R);
+    int ix = bx - pw - 18;
+    roundRect(s, ix, 6, 13, 8, 2, c);
+    roundRect(s, ix + 1, 7, 11, 6, 1.5f, col::BG);
+    rect(s, ix + 13, 8, 2, 4, c);
+    int w = (st.batt * 9 + 50) / 100;
+    if (w > 0) rect(s, ix + 2, 8, w, 4, c);
+  }
   if (st.rec) {
     int rw = textWidth(FONT_S9, "REC", 1);
     int rx = 316 - cw - 10 - rw;

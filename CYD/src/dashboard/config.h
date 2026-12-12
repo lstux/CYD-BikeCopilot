@@ -1,8 +1,19 @@
 #pragma once
 
 // --- Câblage ---
+// GPS (optionnel) : vitesse trouvée toute seule. Pour que le firmware configure un GPS u-blox (BN-220,
+// BN-180…) à GPS_BAUD et GPS_RATE_HZ, il faut aussi relier le RX du GPS à une broche libre et la mettre
+// dans GPS_TX_PIN (sur la CYD, IO35 est une entrée seule : pas de TX câblé par défaut).
+#define GPS_SERIAL   Serial2
 #define GPS_RX_PIN   35
+#define GPS_TX_PIN   -1
 #define GPS_BAUD     38400
+#define GPS_RATE_HZ  5
+
+// --- Téléphone (appli BLE-Companion) : nom annoncé BikeCopilot-CYD-XXXX ---
+#define BLE_NAME_PREFIX "BikeCopilot-CYD"
+#define BLE_BOARD_ID    BLE_BOARD_CYD
+#define POS_MODE_DEFAULT 0   // source de la position au premier démarrage : 0 auto, 1 GPS, 2 téléphone
 #define I2C_SDA_PIN  27
 #define I2C_SCL_PIN  22
 #define BUTTON_PIN   0      // bouton BOOT : appui court = page suivante, appui long = reset trajet
@@ -25,6 +36,7 @@
 #define SPEED_START_MS   2000   // durée au dessus du seuil de départ
 #define SPEED_HDOP_MAX   3.0    // pour démarrer : précision GPS suffisante (HDOP)
 #define SPEED_MIN_SATS   4      // pour démarrer : nombre de satellites minimum
+#define SPEED_ACC_MAX_M  25.0   // pour démarrer (position du téléphone) : précision suffisante en mètres
 #define SPEED_TAU_MS     700    // lissage de la vitesse en mouvement
 #define MIN_STEP_M       2.0    // ignore les micro-déplacements (bruit GPS)
 #define COURSE_MIN_KMH   6.0    // au dessus : cap GPS plutôt que boussole

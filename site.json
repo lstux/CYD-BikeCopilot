@@ -1,0 +1,17 @@
+{
+  "title": "BikeCopilot",
+  "tagline": "Compteur et tableau de bord de vélo sur petites cartes ESP32 à écran",
+  "repo": "lstux/CYD-BikeCopilot",
+  "branch": "main",
+  "home": "README.md",
+  "nav": [
+    { "title": "Accueil", "src": "README.md" },
+    { "title": "Installer", "src": "docs/installer.md" },
+    { "title": "Flasher", "url": "flash/index.html" },
+    { "title": "ONX2432G028", "src": "ONX2432G028/README.md", "out": "onx2432g028.html" },
+    { "title": "CYD", "src": "CYD/README.md", "out": "cyd.html" },
+    { "title": "LilyGO T4", "src": "Lilygo-T4/README.md", "out": "t4.html" },
+    { "title": "Appli BLE", "src": "BLE-Companion/README.md", "out": "ble-companion.html" },
+    { "title": "Tuiles OSM", "src": "OSM-tiles/README.md", "out": "tuiles.html" }
+  ]
+}

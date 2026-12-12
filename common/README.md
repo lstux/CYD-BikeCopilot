@@ -1,6 +1,6 @@
 # common — code partagé entre les cartes
 
-Code C++ (en-têtes) sans dépendance matérielle directe, utilisé par toutes les variantes (CYD, T4…).
+Code C++ (en-têtes) sans dépendance matérielle directe, utilisé par toutes les variantes (CYD, ONX2432G028, T4…).
 Chaque projet PlatformIO l'ajoute à son chemin d'inclusion (`-I$PROJECT_DIR/../common/src`).
 
 ## `src/`
@@ -12,6 +12,15 @@ Chaque projet PlatformIO l'ajoute à son chemin d'inclusion (`-I$PROJECT_DIR/../
 | `fix.h` | struct `Fix` : position, vitesse, cap, altitude, satellites, heure… indépendante de la source |
 | `ble_proto.h` | protocole BLE avec l'appli [BLE-Companion](../BLE-Companion/README.md) : UUID, décodage du message GPS → `Fix` (spécification : [`ble/PROTOCOL.md`](ble/PROTOCOL.md)) |
 | `geo.h` | projection Web Mercator, distance et cap entre deux points |
+| `touchdash.h` | **tableau de bord tactile complet** (pages, gestes, boucle), commun à la CYD et à l'ONX2432G028 : le `main.cpp` de la carte définit ses fonctions `board…()` puis l'inclut (voir l'en-tête du fichier) |
+| `touch.h` | gestes et étalonnage du tactile ; la lecture brute vient de la carte (`touch_xpt2046.h`, CST826…) |
+| `settingspage.h`, `histtouch.h`, `ui.h` | page Réglages, tactile de la page Trajets, anciennes primitives de dessin |
+| `gpsport.h` | GPS série optionnel : détection de la vitesse, configuration d'un u-blox (BN-220…) au démarrage |
+| `gpsfix.h` | TinyGPSPlus → `Fix` |
+| `phonefix.h`, `blesample.h`, `blelink.h` | position du téléphone → `Fix` ; liaison Bluetooth LE avec BLE-Companion (NimBLE) |
+| `possrc.h` | choix de la source de position : Auto (GPS de la carte, téléphone en secours), GPS ou téléphone |
+| `compass.h`, `maptheme.h` | boussole QMC5883L/P en I2C (optionnelle) ; thème de la carte (photorésistance optionnelle) |
+| `sdfs.h` | système de fichiers de la SD : `SD` (SPI) par défaut, `SD_MMC` avec `-DSDFS_MMC=1` |
 | `tiles.h` | cache de tuiles `.raw` sur SD (`<dossier>/<z>/<x>/<y>.raw`) |
 | `track.h` | trace GPX/CSV sur SD |
 | `trips.h`, `tripdata.h` | enregistrement et statistiques des sorties |
@@ -23,13 +32,17 @@ Chaque projet PlatformIO l'ajoute à son chemin d'inclusion (`-I$PROJECT_DIR/../
 `mappage.h` et `histpage.h` sont inclus par le `main.cpp` de la carte, qui doit avoir défini avant :
 `tft`, `spr`, `fix`, `cfg`, `trip`, `compass` (si présente), `sdOk` (SD montée), `mapLight`, `destLat/destLon`,
 `currentKmh()`, `pollGps()`, `chooseDest()`, `scr()`. Elles ne lisent aucune entrée : le tactile ou les boutons
-appellent leurs fonctions d'action (voir `CYD/src/dashboard/histtouch.h` pour un exemple).
+appellent leurs fonctions d'action (voir `histtouch.h` pour un exemple).
+
+## Tests sur PC
+- `test/run.sh` : choix de la source de position (`possrc.h`).
 
 ## `tools/`
 - `make_fonts.py` : régénère `src/fonts_data.h` (`python3 common/tools/make_fonts.py`).
 - `ble_proto_test.cpp` : test sur PC du décodeur BLE (`g++ -std=c++17 -I common/src common/tools/ble_proto_test.cpp -o /tmp/ble_proto_test && /tmp/ble_proto_test`).
 
 ## Hors de `common/` (propre à chaque carte)
-Configuration des broches (`config.h`), SD (`sdSPI`), entrées (tactile ou boutons : `touch.h`, `histtouch.h`), page Réglages (`settingspage.h`, propre aux capteurs de la carte), luminosité (`maptheme.h`), `main.cpp`, et l'adaptateur qui remplit la `Fix` :
-- CYD : `CYD/src/dashboard/gpsfix.h` (TinyGPSPlus → `Fix`)
-- T4 : à écrire (position reçue du téléphone → `Fix`, en incrémentant `seq` à chaque point). Pour le BLE, `ble_proto.h` fait le décodage : la carte expose le service/les caractéristiques définis dans `ble/PROTOCOL.md` et passe chaque écriture reçue dans *Feed* à `bleHandleFeedWrite()`.
+Broches et réglages (`config.h`), et dans `main.cpp` : écran (reset), carte SD, lecture brute du tactile, batterie.
+- CYD : `CYD/src/dashboard/main.cpp` + `touch_xpt2046.h`
+- ONX2432G028 : `ONX2432G028/src/dashboard/main.cpp` (PCF8574, CST826, SD_MMC)
+- T4 : son propre `main.cpp` (3 boutons, pas de tactile), qui réutilise pages, carte, `phonefix.h` et `blelink.h`.

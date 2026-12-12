@@ -4,10 +4,15 @@ Compteur / tableau de bord de vélo sur petites cartes ESP32 à écran : vitesse
 
 | Dossier | Contenu | État |
 |---|---|---|
-| [CYD](CYD/README.md) | ESP32-2432S028 « Cheap Yellow Display » : GPS en direct, boussole, carte SD | prototype fonctionnel |
+| [CYD](CYD/README.md) | ESP32-2432S028 « Cheap Yellow Display » : GPS et boussole (optionnels) et/ou téléphone en BLE, carte SD | prototype fonctionnel (BLE à tester) |
+| [ONX2432G028](ONX2432G028/README.md) | Open Nextion ONX2432G028 (ESP32-S3, tactile capacitif) : même interface que la CYD, GPS BN-220 optionnel et/ou téléphone en BLE | écrite (compile en CI), à tester sur la carte |
 | [Lilygo-T4](Lilygo-T4/README.md) | variante LilyGO T4, position GPS reçue du téléphone (Wi-Fi ou BLE) | écrite (compile en CI), à tester sur la carte |
 | [BLE-Companion](BLE-Companion/README.md) | appli Android : envoie la position GPS du téléphone aux cartes en Bluetooth LE (protocole dans [common/ble](common/ble/PROTOCOL.md)) | écrite, non testée |
 | [OSM-tiles](OSM-tiles/README.md) | outils partagés : téléchargement, conversion (thèmes sombre / clair) et choix des zones de tuiles OSM | utilisable |
+
+## Installer
+
+**[Flasher depuis le navigateur](https://lstux.github.io/CYD-BikeCopilot/flash/)** (Chrome ou Edge sur ordinateur) : les firmwares sont compilés par GitHub Actions à chaque modification de `main`. Mode d'emploi : [Installer](docs/installer.md).
 
 ## Conventions
 

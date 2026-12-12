@@ -1,9 +1,13 @@
 #pragma once
 // Page « Réglages » : trois groupes de lignes (carte arrondie, une ligne = libellé + contrôle).
-// Inclus par main.cpp (utilise tft, col::, cfg, logger, trip, gps, updateDestination()).
+// Inclus par touchdash.h (utilise tft, col::, cfg, logger, trip, fix, compass, ldrRaw, updateDestination()).
+// L'étalonnage du tactile se fait par un appui très long (4 s) sur BOOT.
 #include "hud.h"
 
-enum SettingsAction { SA_NONE, SA_CALIB_TOUCH, SA_RESET_COMPASS };
+enum SettingsAction { SA_NONE, SA_CALIB_TOUCH, SA_RESET_COMPASS, SA_POS_MODE };
+
+// État de la source de position, affiché sur la ligne « Position » (rempli par le tableau de bord)
+static char posNote[28] = "";
 
 #define SET_ROWS   8
 #define SET_ROW_H  20
@@ -101,7 +105,7 @@ static void drawSettingsRow(int i) {
     case 2: label = "Fuseau horaire"; break;
     case 3: label = "Échelle mini de la jauge"; break;
     case 4: label = "Thème de la carte"; break;
-    case 5: label = "Écran tactile"; break;
+    case 5: label = "Position"; break;
     case 6: label = "Boussole"; break;
     case 7: label = "Domicile"; break;
   }
@@ -137,8 +141,17 @@ static void drawSettingsRow(int i) {
       }
       break;
     }
-    case 5: setLink(s, xr, cy, "Calibrer", col::ACCENT); break;
+    case 5: {
+      static const char *const P[3] = {"Auto", "GPS", "Tél."};
+      setSegments(s, xr, cy, P, cfg.posMode);
+      if (posNote[0]) text(c, FONT_M9, 14 + lw + 8, cy + 4, posNote, col::SEC);
+      break;
+    }
     case 6:
+      if (!compass.ok()) {
+        text(c, FONT_M9, 14 + lw + 8, cy + 4, "absente", col::TER);
+        break;
+      }
       setLink(s, xr, cy, "Recalibrer", col::ACCENT);
       if (settingsNoteRow == 6) text(c, FONT_M9, 14 + lw + 8, cy + 4, settingsNote, col::AMBER);
       break;
@@ -181,6 +194,11 @@ static void settingsRefresh() {
     lastLdr = ldrRaw;
     drawSettingsRow(4);
   }
+  static char lastPos[28] = "";
+  if (strcmp(lastPos, posNote) != 0) {  // état de la source de position
+    strcpy(lastPos, posNote);
+    drawSettingsRow(5);
+  }
 }
 
 static SettingsAction settingsTap(int x, int y) {
@@ -209,11 +227,13 @@ static SettingsAction settingsTap(int x, int y) {
       if (k >= 0 && k != cfg.mapTheme) { cfg.mapTheme = k; cfg.save(); }
       break;
     }
-    case 5:
-      if (x >= 200) act = SA_CALIB_TOUCH;
+    case 5: {
+      int k = segHit(307, x);
+      if (k >= 0 && k != cfg.posMode) { cfg.posMode = k; cfg.save(); act = SA_POS_MODE; }
       break;
+    }
     case 6:
-      if (x >= 200) act = SA_RESET_COMPASS;
+      if (x >= 200 && compass.ok()) act = SA_RESET_COMPASS;
       break;
     case 7:
       if (x >= 200) {
@@ -230,6 +250,6 @@ static SettingsAction settingsTap(int x, int y) {
       }
       break;
   }
-  if (act == SA_NONE) drawSettingsRow(i);
+  if (act == SA_NONE || act == SA_POS_MODE) drawSettingsRow(i);
   return act;
 }

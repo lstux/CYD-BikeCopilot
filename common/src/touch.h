@@ -1,7 +1,9 @@
 #pragma once
-// Écran tactile XPT2046 de la CYD, lu en SPI logiciel (les deux bus matériels sont pris :
-// HSPI par l'écran, VSPI par la carte SD). Contient aussi la calibration (sauvée en mémoire
-// interne) et la détection des gestes : appui, appui long, glissé gauche / droite.
+// Écran tactile, commun à toutes les cartes : calibration (trois croix, sauvée en mémoire interne) et
+// détection des gestes (appui, appui long, glissés). La lecture brute vient de la carte :
+// touch_xpt2046.h (CYD, résistif) ou touch_cst826.h (ONX2432G028, capacitif), via une fonction
+// bool lire(int &rx, int &ry) passée à begin(). Les valeurs brutes peuvent être dans n'importe quel
+// repère : la calibration trouve l'échange et le sens des axes.
 #include <Arduino.h>
 #include <Preferences.h>
 
@@ -16,15 +18,10 @@ class Touch {
   int dx = 0, dy = 0;  // TE_DRAG : déplacement depuis l'évènement précédent
   DragMode dragMode = DRAG_NONE;
 
-  void begin(int clk, int mosi, int miso, int cs, int irq, int w, int h) {
-    clk_ = clk; mosi_ = mosi; miso_ = miso; cs_ = cs; irq_ = irq; w_ = w; h_ = h;
-    pinMode(cs_, OUTPUT);
-    digitalWrite(cs_, HIGH);
-    pinMode(clk_, OUTPUT);
-    digitalWrite(clk_, LOW);
-    pinMode(mosi_, OUTPUT);
-    pinMode(miso_, INPUT);
-    pinMode(irq_, INPUT);
+  typedef bool (*RawFn)(int &rx, int &ry);
+
+  void begin(RawFn read, int w, int h) {
+    read_ = read; w_ = w; h_ = h;
     Preferences p;
     p.begin("touch", true);
     if (p.getBool("ok", false)) {
@@ -42,21 +39,8 @@ class Touch {
   int curX() const { return cx_; }  // position actuelle du doigt (pendant un glissé)
   int curY() const { return cy_; }
 
-  // Valeurs brutes (médiane de 5 mesures). false si pas d'appui.
-  bool readRaw(int &rx, int &ry) {
-    if (digitalRead(irq_) != LOW) return false;
-    int xs[5], ys[5];
-    xfer(0xD0);  // mesure à blanc
-    for (int i = 0; i < 5; i++) {
-      xs[i] = xfer(0xD0);
-      ys[i] = xfer(0x90);
-    }
-    xfer(0x80);  // remet le contrôleur en veille, IRQ réactivée
-    if (digitalRead(irq_) != LOW) return false;
-    rx = median5(xs);
-    ry = median5(ys);
-    return rx > 50 && rx < 4050 && ry > 50 && ry < 4050;
-  }
+  // Valeurs brutes de la carte. false si pas d'appui.
+  bool readRaw(int &rx, int &ry) { return read_ && read_(rx, ry); }
 
   // Calibration à partir de trois appuis : coin haut-gauche, haut-droite, bas-droite
   // (centres des croix à `margin` pixels des bords).
@@ -157,40 +141,11 @@ class Touch {
   }
 
  private:
-  int clk_ = 25, mosi_ = 32, miso_ = 39, cs_ = 33, irq_ = 36, w_ = 320, h_ = 240;
+  RawFn read_ = nullptr;
+  int w_ = 320, h_ = 240;
   bool calibrated_ = false, swap_ = false;
   int x0_ = 0, x1_ = 4095, y0_ = 0, y1_ = 4095, margin_ = 20;
   bool pressed_ = false, longSent_ = false, dragging_ = false;
   int sx0_ = 0, sy0_ = 0, cx_ = 0, cy_ = 0, gx_ = 0, gy_ = 0;
   uint32_t t0_ = 0, lastSeen_ = 0, lastPoll_ = 0;
-
-  static int median5(int *v) {
-    for (int i = 1; i < 5; i++)
-      for (int j = i; j > 0 && v[j] < v[j - 1]; j--) {
-        int t = v[j]; v[j] = v[j - 1]; v[j - 1] = t;
-      }
-    return v[2];
-  }
-
-  // Une conversion : commande 8 bits puis lecture de 16 bits (bit nul + 12 bits + 3 bits)
-  int xfer(uint8_t cmd) {
-    digitalWrite(cs_, LOW);
-    for (int i = 7; i >= 0; i--) {
-      digitalWrite(mosi_, (cmd >> i) & 1);
-      digitalWrite(clk_, HIGH);
-      delayMicroseconds(1);
-      digitalWrite(clk_, LOW);
-      delayMicroseconds(1);
-    }
-    uint16_t v = 0;
-    for (int i = 0; i < 16; i++) {
-      digitalWrite(clk_, HIGH);
-      delayMicroseconds(1);
-      v = (v << 1) | (digitalRead(miso_) ? 1 : 0);
-      digitalWrite(clk_, LOW);
-      delayMicroseconds(1);
-    }
-    digitalWrite(cs_, HIGH);
-    return (v >> 3) & 0xFFF;
-  }
 };

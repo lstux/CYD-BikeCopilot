@@ -1,7 +1,7 @@
 #pragma once
 // Trace GPX : chargement depuis la carte SD, suivi de position, prochain virage.
 #include <Arduino.h>
-#include <SD.h>
+#include "sdfs.h"
 #include <functional>
 #include <new>
 #include <stdlib.h>
@@ -211,7 +211,7 @@ class Track {
   // Parcourt le fichier et appelle cb(lat, lon) pour chaque balise <tag lat=".." lon="..">
   static void forEachPoint(const char *path, const char *tag,
                            const std::function<void(double, double)> &cb) {
-    File f = SD.open(path, FILE_READ);
+    File f = SDFS.open(path, FILE_READ);
     if (!f) return;
     char buf[512], tagbuf[200];
     int tl = 0;

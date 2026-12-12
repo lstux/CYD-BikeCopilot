@@ -6,7 +6,7 @@
 // Index : /trips/index.csv, une ligne par trajet terminé :
 //   nom,t0,distance_m,durée_s,temps_roulant_s,vmax,vmoy,d+,d-
 #include <Arduino.h>
-#include <SD.h>
+#include "sdfs.h"
 #include <functional>
 #include <math.h>
 #include <stdio.h>
@@ -29,7 +29,7 @@
 // Lecture ligne à ligne
 // ---------------------------------------------------------------------------------------
 static void forEachLine(const char *path, const std::function<void(const char *)> &cb) {
-  File f = SD.open(path, FILE_READ);
+  File f = SDFS.open(path, FILE_READ);
   if (!f) return;
   char buf[256], line[160];
   int ll = 0;
@@ -196,7 +196,7 @@ static bool tripAnalyze(const char *path, TripSummary &s, TripSeries *ser) {
 // Index des trajets
 // ---------------------------------------------------------------------------------------
 static void indexAppend(const TripSummary &s) {
-  File f = SD.open(TRIP_INDEX, FILE_APPEND);
+  File f = SDFS.open(TRIP_INDEX, FILE_APPEND);
   if (!f) return;
   char l[128];
   int n = snprintf(l, sizeof(l), "%s,%lu,%.0f,%lu,%lu,%.1f,%.1f,%d,%d\n", s.name, (unsigned long)s.t0,
@@ -262,10 +262,10 @@ static void tripPath(const char *name, char *out, size_t n) { snprintf(out, n, "
 static bool tripDelete(const char *name) {
   char path[64];
   tripPath(name, path, sizeof(path));
-  SD.remove(path);
+  SDFS.remove(path);
   const char *tmp = "/trips/index.tmp";
-  SD.remove(tmp);
-  File out = SD.open(tmp, FILE_WRITE);
+  SDFS.remove(tmp);
+  File out = SDFS.open(tmp, FILE_WRITE);
   if (!out) return false;
   size_t nl = strlen(name);
   forEachLine(TRIP_INDEX, [&](const char *l) {
@@ -274,8 +274,8 @@ static bool tripDelete(const char *name) {
     out.print("\n");
   });
   out.close();
-  SD.remove(TRIP_INDEX);
-  return SD.rename(tmp, TRIP_INDEX);  // en cas d'échec, l'index est reconstruit au prochain démarrage
+  SDFS.remove(TRIP_INDEX);
+  return SDFS.rename(tmp, TRIP_INDEX);  // en cas d'échec, l'index est reconstruit au prochain démarrage
 }
 
 // Dernier point valide d'un trajet (fin du trajet)
@@ -295,7 +295,7 @@ static bool tripLastPoint(const char *path, double &la, double &lo) {
 
 // Ajoute à l'index les fichiers .csv qui n'y figurent pas (coupure de courant pendant un trajet)
 static void tripsRebuildIndex() {
-  File dir = SD.open(TRIP_DIR);
+  File dir = SDFS.open(TRIP_DIR);
   if (!dir) return;
   char names[8][24];
   int n = 0;
@@ -325,7 +325,7 @@ static void tripsRebuildIndex() {
     if (tripAnalyze(path, s, nullptr) && s.distM >= TRIP_MIN_M)
       indexAppend(s);
     else
-      SD.remove(path);
+      SDFS.remove(path);
   }
 }
 
@@ -338,7 +338,7 @@ class TripLogger {
   State state() const { return st_; }
   const char *currentName() const { return name_; }
 
-  void begin() { SD.mkdir(TRIP_DIR); }
+  void begin() { SDFS.mkdir(TRIP_DIR); }
 
   // À appeler en boucle. `moving` = vitesse filtrée « en mouvement », `fixOk` = position et heure valides.
   void update(uint32_t now, bool enabled, bool moving, bool fixOk, const LogSample &s, int tz) {
@@ -409,7 +409,7 @@ class TripLogger {
       indexAppend(s);
       return true;
     }
-    SD.remove(path);
+    SDFS.remove(path);
     return false;
   }
 
@@ -427,7 +427,7 @@ class TripLogger {
     snprintf(name_, sizeof(name_), "%04d%02d%02d_%02d%02d%02d", y, mo, d, h, mi, s);
     char path[64];
     tripPath(name_, path, sizeof(path));
-    File f = SD.open(path, FILE_WRITE);
+    File f = SDFS.open(path, FILE_WRITE);
     if (!f) return false;
     const char *hdr = "t,lat,lon,alt,kmh,sat,hdop\n";
     f.write((const uint8_t *)hdr, strlen(hdr));
@@ -439,7 +439,7 @@ class TripLogger {
     if (n_ == 0) return;
     char path[64];
     tripPath(name_, path, sizeof(path));
-    File f = SD.open(path, FILE_APPEND);
+    File f = SDFS.open(path, FILE_APPEND);
     if (!f) return;  // on garde le tampon, nouvel essai au prochain passage
     char l[96];
     for (int i = 0; i < n_; i++) {

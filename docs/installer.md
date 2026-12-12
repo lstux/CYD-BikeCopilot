@@ -31,6 +31,12 @@ Les firmwares proposés sont compilés par GitHub Actions à chaque modification
   nom `BikeCopilot-ONX-XXXX` ou `BikeCopilot-CYD-XXXX`.
 - Carte SD : tuiles de carte et trace GPX, voir [Tuiles OSM](../OSM-tiles/README.md).
 
+## Mise à jour depuis la carte (ONX2432G028)
+
+Une fois installée, l'ONX2432G028 se met à jour toute seule depuis ce site : page **Système** (la dernière),
+*Configurer* le Wi-Fi une fois (QR code à scanner avec le téléphone), puis *Vérifier* / *Installer*.
+Voir [ONX2432G028](../ONX2432G028/README.md#mise-à-jour-depuis-la-carte).
+
 ## Depuis les sources (PlatformIO)
 
 ```sh

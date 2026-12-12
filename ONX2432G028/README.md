@@ -18,6 +18,17 @@ Même interface que la [CYD](../CYD/README.md) : le tableau de bord est commun (
 - **Téléphone** : la carte s'annonce en Bluetooth LE sous le nom `BikeCopilot-ONX-XXXX` (protocole : [`common/ble/PROTOCOL.md`](../common/ble/PROTOCOL.md)).
 - La barre d'état montre la source : « 9 sat » pour le GPS, « tél. 6 m » (précision) pour le téléphone, et la charge de la batterie.
 
+## Mise à jour depuis la carte
+
+Dernière page (**Système**, après les Réglages) : version installée, version publiée sur le site, réseau Wi-Fi.
+
+- **Le Wi-Fi est éteint par défaut**. Il ne s'allume que pour *Vérifier* ou *Installer*, et s'éteint en quittant la page (ou tout de suite si la carte est déjà à jour).
+- **Premier usage : *Configurer***. La carte crée le réseau `BikeCopilot-ONX-XXXX` (mot de passe `bikecopilot`) et affiche un QR code. Scanne-le avec le téléphone, ou rejoins ce réseau : une page s'ouvre (sinon http://192.168.4.1), choisis ton réseau Wi-Fi et saisis son mot de passe. La carte s'y connecte et vérifie aussitôt s'il y a une mise à jour.
+- ***Installer*** télécharge `firmware.bin` depuis le site (HTTPS vérifié, taille et empreinte md5 contrôlées) dans le second emplacement de la flash, puis redémarre. Les réglages sont conservés.
+- **Retour arrière** : le nouveau firmware n'est gardé qu'après 30 s de fonctionnement. S'il plante avant, la carte revient à la version précédente et la page Système le signale.
+- Version : la CI inscrit la date et le commit (ex. `2026.12.12-746af61`), la même valeur que dans le manifest du site. Une compilation locale s'appelle `dev` et voit donc toujours une version « publiée » différente.
+- L'adresse du site est `UPDATE_URL` dans `config.h` : à changer si le dépôt est renommé.
+
 ## Câblage du BN-220
 
 Sur le connecteur **UART1** de la carte :
@@ -51,7 +62,7 @@ Puce : ESP32-S3R8 (8 Mo de PSRAM octale), 16 Mo de flash. Pas de photorésistanc
 
 - **Flasher** : depuis le navigateur, voir [Installer](../docs/installer.md), ou `pio run -d ONX2432G028 -e dashboard -t upload`.
 - **Premier démarrage** : toucher les trois croix pour étalonner le tactile. Pour recommencer : **BOOT** maintenu 4 s.
-- **Pages** (glisser à gauche / droite) : compteur, direction, carte, trajets, réglages. Le détail des pages est dans le [README de la CYD](../CYD/README.md).
+- **Pages** (glisser à gauche / droite) : compteur, direction, carte, trajets, réglages, système. Le détail des pages est dans le [README de la CYD](../CYD/README.md).
 - **Bouton BOOT** : appui court = page suivante, long (> 1 s) = remise à zéro du trajet (zoom sur la carte), très long (> 4 s) = étalonnage du tactile.
 - **Carte SD** : tuiles et trace GPX comme sur la CYD (voir [OSM-tiles](../OSM-tiles/README.md)).
 - `dashboard-walk` : variante pour tester à pied (jauge dès 5 km/h).
@@ -66,6 +77,7 @@ Ces réglages n'ont pas pu être testés sans la carte :
 - **Image en miroir** : décommenter `TFT_MADCTL` dans `config.h` (essayer `0xE0`, puis `0x20`).
 - **Écran noir ou plantage au démarrage** : remplacer `-DSPI_FREQUENCY=80000000` par `40000000`.
 - **Batterie** : pourcentage linéaire entre 3,3 et 4,2 V, à affiner. Sans batterie branchée, la tension lue peut faire croire à une batterie pleine.
+- **Mise à jour** : le QR code et le retour arrière automatique (qui dépend de la configuration du framework) sont à vérifier sur la carte.
 
 Le tactile, lui, s'adapte à n'importe quelle orientation grâce à l'étalonnage.
 
@@ -78,5 +90,7 @@ ONX2432G028/
     config.h            broches et réglages de la carte
     main.cpp            PCF8574 (reset écran), tactile CST826, SD_MMC, batterie, puis touchdash.h
 ```
+
+Mise à jour : `common/src/syspage.h` (page Système), `wifinet.h` (Wi-Fi à la demande, portail), `fwupdate.h` (téléchargement, retour arrière), `rootcas.h` (autorités HTTPS).
 
 Tout le reste est dans [`common/`](../common/README.md) : tableau de bord, pages, GPS (`gpsport.h`), Bluetooth (`blelink.h`), choix de la source (`possrc.h`).

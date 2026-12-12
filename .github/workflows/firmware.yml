@@ -63,6 +63,9 @@ jobs:
           path: ~/.platformio
           key: pio-${{ matrix.name }}-${{ hashFiles(format('{0}/platformio.ini', matrix.dir)) }}
           restore-keys: pio-${{ matrix.name }}-
+      # Version inscrite dans les firmwares et dans les manifests (même valeur : la carte sait si elle est à jour)
+      - name: Version
+        run: echo "FW_VERSION=$(date -u +%Y.%m.%d)-$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
       - name: Installe PlatformIO
         run: python -m pip install --upgrade platformio
       # Les erreurs de compilation sont aussi publiées en annotations (lisibles sans ouvrir les journaux).

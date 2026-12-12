@@ -20,6 +20,7 @@ Chaque projet PlatformIO l'ajoute à son chemin d'inclusion (`-I$PROJECT_DIR/../
 | `phonefix.h`, `blesample.h`, `blelink.h` | position du téléphone → `Fix` ; liaison Bluetooth LE avec BLE-Companion (NimBLE) |
 | `possrc.h` | choix de la source de position : Auto (GPS de la carte, téléphone en secours), GPS ou téléphone |
 | `compass.h`, `maptheme.h` | boussole QMC5883L/P en I2C (optionnelle) ; thème de la carte (photorésistance optionnelle) |
+| `syspage.h`, `wifinet.h`, `fwupdate.h`, `rootcas.h` | page Système (cartes avec `BOARD_HAS_OTA`) : Wi-Fi à la demande avec portail et QR code, mise à jour depuis le site avec retour arrière |
 | `sdfs.h` | système de fichiers de la SD : `SD` (SPI) par défaut, `SD_MMC` avec `-DSDFS_MMC=1` |
 | `tiles.h` | cache de tuiles `.raw` sur SD (`<dossier>/<z>/<x>/<y>.raw`) |
 | `track.h` | trace GPX/CSV sur SD |

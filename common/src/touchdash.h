@@ -1,5 +1,6 @@
 // Tableau de bord vélo à écran tactile 320x240, commun aux cartes CYD (ESP32-2432S028) et ONX2432G028.
-// Pages : 0 compteur (jauge + tuiles), 1 direction (boussole + destination), 2 carte, 3 trajets, 4 réglages.
+// Pages : 0 compteur (jauge + tuiles), 1 direction (boussole + destination), 2 carte, 3 trajets, 4 réglages,
+// 5 système (version, Wi-Fi, mise à jour depuis le site ; seulement avec -DBOARD_HAS_OTA et UPDATE_URL).
 // Glissé gauche / droite : page suivante / précédente. Bouton BOOT : appui court = page suivante,
 // appui long (> 1 s) = remise à zéro du trajet (zoom sur la carte), très long (> 4 s) = étalonner le tactile.
 //
@@ -75,7 +76,12 @@ struct Trip {
 int page = 0;
 bool pageDirty = true;
 bool sprOk = false;
+#ifdef BOARD_HAS_OTA
+static const int NB_PAGES = 6;  // 0 compteur, 1 direction, 2 carte, 3 trajets, 4 réglages, 5 système
+#else
 static const int NB_PAGES = 5;  // 0 compteur, 1 direction, 2 carte, 3 trajets, 4 réglages
+#endif
+static int prevPage = 0;
 
 // Destination : dernier point de la trace GPX si elle existe, sinon celle de config.h
 double destLat = 0, destLon = 0;
@@ -197,6 +203,9 @@ static void setHome(double la, double lo) {
 #include "histpage.h"
 #include "histtouch.h"
 #include "settingspage.h"
+#ifdef BOARD_HAS_OTA
+#include "syspage.h"
+#endif
 
 // Texte de la ligne « Position » des réglages
 static void updatePosNote() {
@@ -664,6 +673,12 @@ static void handleTouch() {
     histTap(touch.x, touch.y);
     return;
   }
+#ifdef BOARD_HAS_OTA
+  if (e == TE_TAP && page == 5) {
+    sys::tap(touch.x, touch.y);
+    return;
+  }
+#endif
   if (e == TE_TAP && page == 4) {
     SettingsAction a = settingsTap(touch.x, touch.y);
     if (a == SA_CALIB_TOUCH) touchCalibrate();
@@ -755,6 +770,10 @@ static void handleButton() {
 // Pages
 // =====================================================================
 static void enterPage() {
+#ifdef BOARD_HAS_OTA
+  if (prevPage == 5 && page != 5) sys::leave();  // Wi-Fi coupé en quittant la page Système
+#endif
+  prevPage = page;
   modalReset = false;
   destMenuOpen = false;
   mapPopOpen = false;
@@ -788,6 +807,12 @@ static void enterPage() {
   if (page <= 1) hud::pageDots(scr(), page, NB_PAGES);
   if (page == 3) histEnter();
   if (page == 4) settingsEnter();
+#ifdef BOARD_HAS_OTA
+  if (page == 5) {
+    sys::enter();
+    hud::pageDots(scr(), 5, NB_PAGES);
+  }
+#endif
   if (!sprOk && page < 3) {
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(col::ORANGE, col::BG);
@@ -833,6 +858,10 @@ void setup() {
   Serial.begin(115200);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   cfg.load();
+#ifdef BOARD_HAS_OTA
+  fwup::begin();
+  Serial.printf("BikeCopilot %s\n", BC_FW_VERSION);
+#endif
   gaugeMax = cfg.gaugeMin;
 
   boardBegin();  // bus I2C, reset de l'écran… (propre à la carte)
@@ -888,6 +917,10 @@ void loop() {
     compass.update();
   }
   handleButton();
+#ifdef BOARD_HAS_OTA
+  fwup::tick(millis());
+  if (page == 5) sys::loop();
+#endif
   handleTouch();
 
   uint32_t now = millis();

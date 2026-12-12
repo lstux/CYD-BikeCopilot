@@ -12,6 +12,12 @@
 #include <SPI.h>
 #include <TinyGPSPlus.h>
 #include <NimBLEDevice.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <Update.h>
 #include "config.h"
 
 // --- Expandeur PCF8574 : une écriture = les 8 sorties (1 = haut faible / entrée, 0 = bas) ---

@@ -34,6 +34,11 @@
 #define BLE_BOARD_ID    BLE_BOARD_ONX2432G028
 #define POS_MODE_DEFAULT 0    // source de la position au premier démarrage : 0 auto, 1 GPS, 2 téléphone
 
+// --- Mise à jour du firmware depuis la carte (page Système) : Wi-Fi allumé à la demande ---
+#define BOARD_HAS_OTA  1
+#define UPDATE_URL     "https://lstux.github.io/CYD-BikeCopilot/flash/onx2432g028/"  // à changer si le dépôt est renommé
+#define WIFI_AP_PASS   "bikecopilot"   // point d'accès du portail de configuration (8 caractères minimum)
+
 // --- Bouton BOOT : appui court = page suivante, long = remise à zéro, très long (4 s) = étalonner le tactile ---
 #define BUTTON_PIN     0
 

@@ -6,6 +6,13 @@
 #include <Wire.h>
 #include <SPI.h>
 #include <SD.h>
+// Bibliothèques utilisées par le code commun (../common/src) : PlatformIO ne les détecte que si un fichier
+// du projet les inclut.
+#include <Preferences.h>
+#include <FS.h>
+#include <SPI.h>
+#include <TinyGPSPlus.h>
+#include <NimBLEDevice.h>
 #include "config.h"
 #include "touch_xpt2046.h"
 

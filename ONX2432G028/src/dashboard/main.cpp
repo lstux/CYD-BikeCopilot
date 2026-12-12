@@ -5,6 +5,13 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <SD_MMC.h>
+// Bibliothèques utilisées par le code commun (../common/src) : PlatformIO ne les détecte que si un fichier
+// du projet les inclut.
+#include <Preferences.h>
+#include <FS.h>
+#include <SPI.h>
+#include <TinyGPSPlus.h>
+#include <NimBLEDevice.h>
 #include "config.h"
 
 // --- Expandeur PCF8574 : une écriture = les 8 sorties (1 = haut faible / entrée, 0 = bas) ---

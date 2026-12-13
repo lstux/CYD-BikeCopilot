@@ -16,8 +16,9 @@ static char msg[48] = "";
 static uint16_t msgColor = col::SEC;
 static wnet::State shown = wnet::OFF;
 static const int ROW_H = 22;
-static const int GA_Y = 21, GB_Y = 104;  // titres des deux groupes
-static const int MSG_Y = 170;
+static const int GA_Y = 21, GB_Y = 102, GC_Y = 161;  // titres des groupes
+static const int MSG_Y = 197;
+enum Action { A_NONE, A_FLIP };
 
 static Surf screen() { return onScreen(tft, col::BG); }
 
@@ -42,19 +43,19 @@ static void row(const Surf &s, int y, bool first, bool last, const char *label, 
 
 static void drawMessage() {
   Surf s = screen();
-  rect(s, 0, MSG_Y, 320, 54, col::BG);
+  rect(s, 0, MSG_Y, 320, 28, col::BG);
   if (msg[0]) text(s, FONT_S11, 160, MSG_Y + 14, msg, msgColor, AL_C);
 }
 
 // Barre de progression pendant le téléchargement
 static void progress(int pct) {
   Surf s = screen();
-  rect(s, 0, MSG_Y, 320, 54, col::BG);
+  rect(s, 0, MSG_Y, 320, 28, col::BG);
   char b[32];
   snprintf(b, sizeof(b), "Téléchargement %d %%", pct);
-  text(s, FONT_S11, 160, MSG_Y + 14, b, col::TXT, AL_C);
-  roundRect(s, 30, MSG_Y + 24, 260, 8, 4, col::SURF2);
-  if (pct > 0) roundRect(s, 30, MSG_Y + 24, 260 * pct / 100 < 8 ? 8 : 260 * pct / 100, 8, 4, col::ACCENT);
+  text(s, FONT_S11, 160, MSG_Y + 10, b, col::TXT, AL_C);
+  roundRect(s, 30, MSG_Y + 16, 260, 7, 3.5f, col::SURF2);
+  if (pct > 0) roundRect(s, 30, MSG_Y + 16, 260 * pct / 100 < 7 ? 7 : 260 * pct / 100, 7, 3.5f, col::ACCENT);
 }
 
 static void drawMain() {
@@ -88,6 +89,12 @@ static void drawMain() {
   row(s, y, false, true, "Réglage", "", col::SEC);
   button(s, 307, y + ROW_H / 2, 70, "Oublier", false, wnet::saved());
   button(s, 307 - 78, y + ROW_H / 2, 70, "Configurer", false);
+  // --- écran ---
+  text(s, FONT_S9, 12, GC_Y + 8, "ÉCRAN", col::SEC, AL_L, 1);
+  card(s, 5, GC_Y + 11, 310, ROW_H, 11, col::CARD, col::BORDER);
+  y = GC_Y + 11;
+  row(s, y, true, true, "Orientation", "selon le montage", col::SEC);
+  button(s, 307, y + ROW_H / 2, 70, "Retourner", false);
   if (!msg[0] && fi.rolledBack[0]) {
     char b[48];
     snprintf(b, sizeof(b), "%s n'a pas démarré : version précédente", fi.rolledBack);
@@ -169,7 +176,7 @@ static void needWifi(Pending p) {
   draw();
 }
 
-static void tap(int x, int y) {
+static int tap(int x, int y) {
   if (wnet::state == wnet::PORTAL) {
     if (x >= 220 && y >= 180 && y <= 214) {  // Annuler
       wnet::off();
@@ -177,8 +184,10 @@ static void tap(int x, int y) {
       setMsg("");
       draw();
     }
-    return;
+    return A_NONE;
   }
+  int r6 = GC_Y + 11;
+  if (y >= r6 && y < r6 + ROW_H && x >= 237) return A_FLIP;  // écran retourné de 180°
   int r3 = GA_Y + 11 + 2 * ROW_H, r5 = GB_Y + 11 + ROW_H;
   if (y >= r3 && y < r3 + ROW_H) {
     if (x >= 237) {
@@ -200,6 +209,7 @@ static void tap(int x, int y) {
       draw();
     }
   }
+  return A_NONE;
 }
 
 // À appeler à chaque tour tant que la page est affichée

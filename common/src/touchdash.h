@@ -573,6 +573,34 @@ static bool waitPress(int &rx, int &ry) {
   return true;
 }
 
+// Orientation de l'écran. Certaines dalles demandent un registre MADCTL forcé (TFT_MADCTL dans config.h) ;
+// TFT_MADCTL_FLIP est la même image tournée de 180°, choisie dans la page Système (selon le montage) et
+// mémorisée. L'étalonnage du tactile dépend de l'orientation : il est refait quand elle change.
+static bool dispFlip = false;
+static int dispOrient() {
+#if defined(TFT_MADCTL) && defined(TFT_MADCTL_FLIP)
+  return dispFlip ? TFT_MADCTL_FLIP : TFT_MADCTL;
+#elif defined(TFT_MADCTL)
+  return TFT_MADCTL;
+#else
+  return TFT_ROTATION;
+#endif
+}
+static void dispApply() {
+#ifdef TFT_MADCTL
+  tft.writecommand(0x36);
+  tft.writedata(dispOrient());
+#endif
+}
+static void dispSave() {
+  Preferences p;
+  p.begin("disp", false);
+  p.putBool("flip", dispFlip);
+  p.end();
+}
+
+static void enterPage();
+
 static void touchCalibrate() {
   const int M = 20;
   const int px[3] = {M, 320 - M, 320 - M};
@@ -592,6 +620,12 @@ static void touchCalibrate() {
     drawCross(px[i], py[i], col::BG);
   }
   touch.calibrate(rx[0], ry[0], rx[1], ry[1], rx[2], ry[2], M);
+  {
+    Preferences p;  // orientation de l'écran au moment de l'étalonnage
+    p.begin("disp", false);
+    p.putInt("cal", dispOrient());
+    p.end();
+  }
   Serial.printf("Tactile calibré : (%d,%d) (%d,%d) (%d,%d)\n", rx[0], ry[0], rx[1], ry[1], rx[2], ry[2]);
   pageDirty = true;
 }
@@ -675,7 +709,13 @@ static void handleTouch() {
   }
 #ifdef BOARD_HAS_OTA
   if (e == TE_TAP && page == 5) {
-    sys::tap(touch.x, touch.y);
+    if (sys::tap(touch.x, touch.y) == sys::A_FLIP) {  // écran retourné de 180° : nouvel étalonnage
+      dispFlip = !dispFlip;
+      dispSave();
+      dispApply();
+      touchCalibrate();
+      enterPage();
+    }
     return;
   }
 #endif
@@ -867,10 +907,15 @@ void setup() {
   boardBegin();  // bus I2C, reset de l'écran… (propre à la carte)
   tft.init();
   tft.setRotation(TFT_ROTATION);  // paysage 320x240
-#ifdef TFT_MADCTL
-  tft.writecommand(0x36);  // orientation forcée (miroir) pour les écrans qui en ont besoin
-  tft.writedata(TFT_MADCTL);
-#endif
+  int calOrient;
+  {
+    Preferences p;
+    p.begin("disp", true);
+    dispFlip = p.getBool("flip", false);
+    calOrient = p.getInt("cal", -1);
+    p.end();
+  }
+  dispApply();  // orientation forcée / retournée pour les dalles qui en ont besoin
   tft.fillScreen(col::BG);
 
   gpsPort.begin(GPS_SERIAL, GPS_RX_PIN, GPS_TX_PIN, GPS_BAUD, GPS_RATE_HZ);
@@ -897,7 +942,8 @@ void setup() {
   startPhoneLinkIfNeeded();
   boardTouchBegin();
   touch.begin(boardTouchRead, 320, 240);
-  if (!touch.calibrated()) touchCalibrate();
+  // Étalonnage absent, ou fait avec une autre orientation de l'écran : à refaire
+  if (!touch.calibrated() || (calOrient >= 0 && calOrient != dispOrient())) touchCalibrate();
 }
 
 void loop() {

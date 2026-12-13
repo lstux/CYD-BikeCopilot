@@ -1,4 +1,4 @@
-# Protocole BLE BikeCopilot — version 1.2
+# Protocole BLE BikeCopilot — version 1.3
 
 Standard commun entre l'appli Android [BLE-Companion](../../BLE-Companion/README.md) et les cartes (T4, Waveshare C6, CYD…).
 Les cartes ne font que **s'annoncer et recevoir** ; le téléphone est le *central* : il scanne, se connecte, et écrit.
@@ -59,7 +59,10 @@ Le nom GAP de la carte (affiché dans l'appli) est libre, par exemple `BikeCopil
 | `0x09` | téléphone → carte | **NOTIFY** (notification : appli, expéditeur, texte) | défini (v1.2) |
 | `0x0A` | téléphone → carte | **CALL** (état de l'appel : rien, sonnerie, en ligne ; interlocuteur) | défini (v1.2) |
 | `0x0B` | téléphone → carte | **CONTACT** (un contact favori) | défini (v1.2) |
-| `0x0C`–`0x3F` | téléphone → carte | libres (météo, guidage, musique…) | libre |
+| `0x0C` | téléphone → carte | **NAV** (guidage : distance, consigne, arrivée) | défini (v1.3) |
+| `0x0D` | téléphone → carte | **NAV_ICON** (flèche du guidage, 32 × 32 points) | défini (v1.3) |
+| `0x0E` | téléphone → carte | **PHONE_STATUS** (batterie du téléphone) | défini (v1.3) |
+| `0x0F`–`0x3F` | téléphone → carte | libres (météo, musique…) | libre |
 | `0x40` | carte → téléphone | **FILE_ACK** (résultat d'un envoi de fichier, sur *Event*) | défini (v1.1) |
 | `0x41` | carte → téléphone | **WIFI_ACK** (réseau enregistré, sur *Event*) | défini (v1.1) |
 | `0x42` | carte → téléphone | **CALL_ACTION** (décrocher, refuser/raccrocher, appeler un favori, sur *Event*) | défini (v1.2) |
@@ -211,15 +214,43 @@ Comme PLACE : la liste n'est remplacée qu'à la réception du dernier élément
 `42 02 <action> <index>` : action `1` décrocher, `2` refuser ou raccrocher, `3` appeler le favori n° `index`.
 Le téléphone exécute (permissions Android : `ANSWER_PHONE_CALLS`, `CALL_PHONE`) et renvoie un CALL quand l'état change.
 
+## Guidage et téléphone (v1.3) : `0x0C` NAV, `0x0D` NAV_ICON, `0x0E` PHONE_STATUS
+
+Le guidage vient de la notification permanente de Google Maps (lue par l'appli) ; la flèche est l'image de la
+notification, réduite en noir et blanc, et envoyée telle quelle : la carte n'a pas à reconnaître les manœuvres.
+
+### NAV
+
+| Offset | Taille | Type | Champ |
+|---|---|---|---|
+| 0 | 1 | uint8 | `1` guidage en cours, `0` fin du guidage (rien d'autre) |
+| 1 | 2 | uint16 | n° de la flèche (`0` : aucune ; sinon celle du dernier NAV_ICON de ce n°) |
+| 3 | 1 + n | longueur + octets | distance du prochain virage (« 200 m », 12 au plus) |
+| … | 1 + n | longueur + octets | consigne ou rue (64 au plus) |
+| … | 0 … 40 | octets | ligne d'arrivée (jusqu'à la fin) |
+
+La carte affiche la page de guidage (page Direction) ; ailleurs, flèche et distance dans la barre d'état.
+Le guidage s'arrête sur NAV `0`, ou si le téléphone se déconnecte. NAV n'est renvoyé que si quelque chose change.
+
+### NAV_ICON
+
+`n° (uint16, non nul)`, `côté (32)`, puis 128 octets : lignes de haut en bas, 4 octets par ligne, bit de poids fort à
+gauche, `1` = point allumé. Envoyé avant le NAV qui l'utilise, une fois par carte et par flèche (le n° est un
+condensé de l'image). Message de 133 octets : MTU de 136 au moins, sinon le téléphone envoie NAV avec le n° `0`.
+
+### PHONE_STATUS
+
+`batterie (0 … 100, 255 inconnue)`, `drapeaux (bit 0 : en charge)`. Envoyé à la connexion et à chaque changement.
+
 ## `Device Info` (lecture)
 
 | Offset | Taille | Champ |
 |---|---|---|
 | 0 | 1 | version majeure du protocole (`1`) |
-| 1 | 1 | version mineure (`2`) |
+| 1 | 1 | version mineure (`3`) |
 | 2 | 1 | type de carte : `0` inconnu, `1` CYD, `2` Lilygo T4 v1.3, `3` Waveshare C6 1.47″, `4` Open Nextion ONX2432G028, `255` autre |
 | 3 | 1 | `n` : nombre de types de message acceptés dans *Feed* |
-| 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX ; la CYD : `01 02 04 05 06 07 09 0a 0b` ; l'ONX2432G028 : `01 02 04 05 06 07 09 0a 0b 08`) |
+| 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX ; la CYD : `01 02 04 05 06 07 09 0a 0b 0c 0d 0e` ; l'ONX2432G028 : la même liste suivie de `08`) |
 
 Le téléphone n'envoie à une carte que les types qu'elle déclare. Une version **majeure** différente de celle que connaît l'appli → l'appli ne se connecte pas et le dit.
 
@@ -253,5 +284,10 @@ v1.2 — NOTIFY n° `0x1234`, message, « Messages », « Léa », « On se retr
 CALL sonnerie « Léa » : `0a 05 01 4c c3 a9 61` ; fin d'appel : `0a 01 00` ;
 CONTACT 1ᵉʳ sur 2 « Maman » +33612345678 : `0b 14 00 02 05 4d 61 6d 61 6e 2b 33 33 36 31 32 33 34 35 36 37 38` ; liste vide : `0b 02 00 00` ;
 CALL_ACTION « appeler le favori n° 1 » : `42 02 03 01`.
+
+v1.3 — NAV n° `0x0102`, « 200 m », « Rue Haute », « 22:30 » :
+`0c 18 01 02 01 05 32 30 30 20 6d 09 52 75 65 20 48 61 75 74 65 32 32 3a 33 30` ; fin : `0c 01 00` ;
+NAV_ICON n° `0x0102` (point en haut à gauche) : `0d 83 02 01 20 80 00 … 00` (133 octets) ;
+PHONE_STATUS 54 %, en charge : `0e 02 36 01`.
 
 Ces vecteurs sont repris tels quels dans le test C++ (`common/tools/ble_proto_test.cpp`) et dans le test Kotlin de l'appli.

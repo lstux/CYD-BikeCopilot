@@ -161,6 +161,14 @@ class PhoneActivity : AppCompatActivity() {
             Store.setNotifAll(this, it)
         }))
 
+        // --- guidage ---
+        list.addView(section("GUIDAGE"))
+        list.addView(row("Guidage Google Maps", "flèche et distance du prochain virage sur la carte", switch(Store.navEnabled(this)) {
+            Store.setNavEnabled(this, it)
+        }))
+        list.addView(note("Utilise aussi l'accès aux notifications. Si rien n'arrive pendant un guidage : désactiver les " +
+            "« Live Updates » de Maps (Réglages Android → Applis → Maps → Notifications)."))
+
         // --- appels ---
         list.addView(section("APPELS"))
         val perms = PhoneCalls.permissions()

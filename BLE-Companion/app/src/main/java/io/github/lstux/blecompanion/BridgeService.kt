@@ -19,7 +19,11 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
@@ -68,6 +72,22 @@ class BridgeService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var transferId = 0
     private var calls: PhoneCalls? = null
+    @Volatile private var battery = -1 // batterie du téléphone (%), envoyée aux cartes (PHONE_STATUS)
+    @Volatile private var charging = false
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            val pct = if (level >= 0 && scale > 0) level * 100 / scale else -1
+            val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val chg = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+            if (pct == battery && chg == charging) return
+            battery = pct
+            charging = chg
+            ready().forEach { it.sendPhoneStatus() }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null // service « démarré », pas « lié »
 
@@ -110,6 +130,8 @@ class BridgeService : Service() {
         scope.launch { Bridge.commands.collect { onCommand(it) } }
         // Appels : suivi de l'état si la permission est là (sinon les cartes n'ont que les notifications)
         calls = PhoneCalls(this) { st -> ready().forEach { it.sendCall(st) } }.also { it.start() }
+        // Batterie : l'intention « collante » donne tout de suite l'état actuel, puis chaque changement
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         publish()
         return START_NOT_STICKY
     }
@@ -118,6 +140,11 @@ class BridgeService : Service() {
         running = false
         scope.cancel()
         calls?.stop()
+        try {
+            unregisterReceiver(batteryReceiver)
+        } catch (_: Exception) {
+            // service arrêté avant d'avoir démarré
+        }
         locationManager?.removeUpdates(locationListener)
         try {
             scanner?.stopScan(scanCallback)
@@ -221,6 +248,14 @@ class BridgeService : Service() {
             is Command.CallerName -> {
                 val st = calls?.state ?: BikeProto.CALL_IDLE
                 if (st != BikeProto.CALL_IDLE) ready().forEach { it.sendCall(st) }
+            }
+            is Command.Nav -> {
+                Bridge.nav = c
+                ready().forEach { it.sendNav(c) }
+            }
+            is Command.NavStop -> {
+                Bridge.nav = null
+                ready().forEach { it.sendNavStop() }
             }
             is Command.SyncContacts -> { // favoris ou permissions changés dans l'écran « Téléphone »
                 calls?.start()
@@ -377,6 +412,8 @@ class BridgeService : Service() {
             sendPlaces()
             sendContacts()
             calls?.state?.let { if (it != BikeProto.CALL_IDLE) sendCall(it) }
+            sendPhoneStatus()
+            Bridge.nav?.let { sendNav(it) }
             Bridge.lastGoTo?.let { (p, t) ->
                 if (SystemClock.elapsedRealtime() - t < 3 * 60_000) sendDest(p)
             }
@@ -418,6 +455,34 @@ class BridgeService : Service() {
             val list = Store.contacts(this@BridgeService).take(Store.MAX_CONTACTS)
             if (list.isEmpty()) enqueue(Op(BikeProto.encodeContact(0, 0, "", ""), false, KIND_MSG))
             list.forEachIndexed { i, c -> enqueue(Op(BikeProto.encodeContact(i, list.size, c.name, c.number), false, KIND_MSG)) }
+        }
+
+        private var navIconSent = 0 // icône déjà transmise à cette carte
+
+        fun sendNav(n: Command.Nav) {
+            if (info?.accepts(BikeProto.MSG_NAV) != true) return
+            val bits = n.bits
+            var iconId = n.iconId
+            if (iconId != 0 && bits != null && iconId != navIconSent) {
+                val m = BikeProto.encodeNavIcon(iconId, bits)
+                if (info?.accepts(BikeProto.MSG_NAV_ICON) == true && m.size <= mtu - 3) {
+                    enqueue(Op(m, false, KIND_MSG))
+                    navIconSent = iconId
+                } else {
+                    iconId = 0 // MTU trop petite : flèche générique sur la carte
+                }
+            }
+            enqueue(Op(BikeProto.encodeNav(iconId, n.dist, n.instr, n.info), false, KIND_MSG))
+        }
+
+        fun sendNavStop() {
+            if (info?.accepts(BikeProto.MSG_NAV) == true) enqueue(Op(BikeProto.encodeNavStop(), false, KIND_MSG))
+        }
+
+        fun sendPhoneStatus() {
+            if (info?.accepts(BikeProto.MSG_PHONE_STATUS) == true) {
+                enqueue(Op(BikeProto.encodePhoneStatus(battery, charging), false, KIND_MSG))
+            }
         }
 
         fun sendWifi(ssid: String, password: String) {

@@ -42,6 +42,12 @@ sealed class Command {
 
     /** Renvoyer la liste des contacts favoris (CONTACT) après un changement. */
     data object SyncContacts : Command()
+
+    /** Guidage (Google Maps) : prochain virage ; bits = flèche 32 x 32 (null : pas d'icône). */
+    data class Nav(val iconId: Int, val bits: ByteArray?, val dist: String, val instr: String, val info: String) : Command()
+
+    /** Fin du guidage. */
+    data object NavStop : Command()
 }
 
 /**
@@ -66,4 +72,7 @@ object Bridge {
 
     /** Nom de l'interlocuteur de l'appel en cours (notification du téléphone), vide si inconnu. */
     @Volatile var callerName: String = ""
+
+    /** Guidage en cours (pour les cartes qui se connectent pendant le trajet), null sinon. */
+    @Volatile var nav: Command.Nav? = null
 }

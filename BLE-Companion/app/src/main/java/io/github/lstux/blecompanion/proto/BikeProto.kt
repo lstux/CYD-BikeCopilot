@@ -32,6 +32,10 @@ object BikeProto {
     const val MSG_NOTIFY = 0x09
     const val MSG_CALL = 0x0A
     const val MSG_CONTACT = 0x0B
+    const val MSG_NAV = 0x0C
+    const val MSG_NAV_ICON = 0x0D
+    const val MSG_PHONE_STATUS = 0x0E
+    const val NAV_ICON = 32 // côté de la flèche de guidage, en points
     const val EVT_CALL_ACTION = 0x42
     const val NOTIF_MESSAGE = 1
     const val NOTIF_OTHER = 2
@@ -225,4 +229,27 @@ object BikeProto {
         if (v.size < 4 || (v[0].toInt() and 0xFF) != EVT_CALL_ACTION || (v[1].toInt() and 0xFF) < 2) return null
         return CallAction(v[2].toInt() and 0xFF, v[3].toInt() and 0xFF)
     }
+
+    // ------------------------------------------------------------ v1.3 : guidage, état du téléphone
+
+    /** NAV en cours : n° d'icône (0 : aucune), distance (12 octets), consigne (64), arrivée (40, jusqu'à la fin). */
+    fun encodeNav(iconId: Int, dist: String, instr: String, info: String): ByteArray =
+        message(
+            MSG_NAV,
+            byteArrayOf(1, (iconId and 0xFF).toByte(), ((iconId shr 8) and 0xFF).toByte()) +
+                field(dist, 12) + field(instr, 64) + nameBytes(info, 40),
+        )
+
+    /** NAV : fin du guidage. */
+    fun encodeNavStop(): ByteArray = message(MSG_NAV, byteArrayOf(0))
+
+    /** NAV_ICON : n° (non nul), côté (32), 128 octets (voir NavParse.packIcon). */
+    fun encodeNavIcon(iconId: Int, bits: ByteArray): ByteArray {
+        require(iconId != 0 && bits.size == NAV_ICON * NAV_ICON / 8)
+        return message(MSG_NAV_ICON, byteArrayOf((iconId and 0xFF).toByte(), ((iconId shr 8) and 0xFF).toByte(), NAV_ICON.toByte()) + bits)
+    }
+
+    /** PHONE_STATUS : batterie (0…100, ou -1 inconnue), en charge. */
+    fun encodePhoneStatus(battery: Int, charging: Boolean): ByteArray =
+        message(MSG_PHONE_STATUS, byteArrayOf((if (battery in 0..100) battery else 255).toByte(), (if (charging) 1 else 0).toByte()))
 }

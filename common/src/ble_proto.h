@@ -15,7 +15,8 @@
 #define BLE_UUID_EVENT "0a2b0004-ec15-422d-8e42-7dfd3f9bff50"  // Notify : messages de la carte (FILE_ACK…)
 
 #define BLE_PROTO_MAJOR 1
-#define BLE_PROTO_MINOR 2  // 1.1 : DEST, PLACE, FILE_*, WIFI ; 1.2 : NOTIFY, CALL, CONTACT, CALL_ACTION
+#define BLE_PROTO_MINOR 3  // 1.1 : DEST, PLACE, FILE_*, WIFI ; 1.2 : NOTIFY, CALL, CONTACT, CALL_ACTION ;
+                           // 1.3 : NAV, NAV_ICON, PHONE_STATUS
 #define BLE_MIN_WRITE_LEN 22   // taille du plus gros message v1 (GPS_FIX) : la carte doit accepter au moins ça
 #define BLE_FIX_TIMEOUT_MS 5000  // sans message depuis ce délai, la Fix n'est plus valide
 
@@ -31,6 +32,9 @@ enum BleMsgType : uint8_t {
   BLE_MSG_NOTIFY = 0x09,      // notification du téléphone : appli, expéditeur, texte
   BLE_MSG_CALL = 0x0A,        // état des appels : rien, sonnerie, en appel (+ nom)
   BLE_MSG_CONTACT = 0x0B,     // un contact favori (index, nombre, nom, numéro)
+  BLE_MSG_NAV = 0x0C,         // guidage (Google Maps…) : état, icône, distance, consigne, arrivée
+  BLE_MSG_NAV_ICON = 0x0D,    // flèche du guidage : 32 x 32 points, 1 bit par point
+  BLE_MSG_PHONE_STATUS = 0x0E,  // état du téléphone : batterie, en charge
   BLE_EVT_FILE_ACK = 0x40,    // carte -> téléphone (Event) : numéro, résultat (BleFileStatus)
   BLE_EVT_WIFI_ACK = 0x41,    // carte -> téléphone (Event) : 0 = réseau enregistré
   BLE_EVT_CALL_ACTION = 0x42, // carte -> téléphone (Event) : décrocher, refuser / raccrocher, appeler un favori
@@ -414,3 +418,56 @@ inline size_t bleBuildCallAction(uint8_t* out, uint8_t action, uint8_t index = 0
   out[3] = index;
   return 4;
 }
+
+// --- v1.3 : guidage et état du téléphone ----------------------------------------------------------------------
+
+// NAV : état (0 fin, 1 en cours), n° d'icône (uint16), distance (longueur + octets, 12 au plus),
+// consigne (longueur + octets, 64 au plus), puis ligne d'arrivée (jusqu'à la fin, 40 au plus).
+struct BleNav {
+  uint8_t active = 0;
+  uint16_t iconId = 0;  // 0 : pas d'icône
+  char dist[13] = "";   // « 200 m », « 1,2 km »
+  char instr[65] = "";  // « Rue de Rivoli », « Tournez à droite »
+  char info[41] = "";   // « 22:30 · 12 min » (texte du téléphone, tel quel)
+};
+
+inline bool bleParseNav(const uint8_t* p, size_t len, BleNav& n) {
+  if (len < 1) return false;
+  n = BleNav();
+  n.active = p[0] ? 1 : 0;
+  if (!n.active) return true;
+  if (len < 5) return false;
+  n.iconId = bleU16(p + 1);
+  size_t pos = 3;
+  if (!bleTakeField(p, len, pos, n.dist, sizeof(n.dist))) return false;
+  if (!bleTakeField(p, len, pos, n.instr, sizeof(n.instr))) return false;
+  bleCopyName(n.info, sizeof(n.info), p + pos, len - pos);
+  return true;
+}
+
+#define BLE_NAV_ICON 32  // côté de l'icône, en points
+#define BLE_NAV_ICON_BYTES (BLE_NAV_ICON * BLE_NAV_ICON / 8)
+
+// NAV_ICON : n° d'icône (uint16, non nul), côté (32), puis 128 octets : lignes de haut en bas, 4 octets par ligne,
+// bit de poids fort = point de gauche ; 1 = point allumé.
+inline bool bleParseNavIcon(const uint8_t* p, size_t len, uint16_t& id, uint8_t* bits) {
+  if (len != 3 + BLE_NAV_ICON_BYTES || p[2] != BLE_NAV_ICON) return false;
+  id = bleU16(p);
+  if (id == 0) return false;
+  memcpy(bits, p + 3, BLE_NAV_ICON_BYTES);
+  return true;
+}
+
+// PHONE_STATUS : batterie (0 … 100, 255 inconnue), drapeaux (bit 0 : en charge).
+struct BlePhoneStatus {
+  uint8_t battery = 255;
+  bool charging = false;
+};
+
+inline bool bleParsePhoneStatus(const uint8_t* p, size_t len, BlePhoneStatus& s) {
+  if (len < 2 || (p[0] > 100 && p[0] != 255)) return false;
+  s.battery = p[0];
+  s.charging = p[1] & 1;
+  return true;
+}
+

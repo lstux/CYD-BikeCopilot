@@ -41,6 +41,7 @@
 #include "destlist.h"
 #include "phone.h"
 #include "phoneui.h"
+#include "navui.h"
 
 #ifndef TFT_ROTATION
 #define TFT_ROTATION 1
@@ -115,7 +116,8 @@ static void startPhoneLinkIfNeeded() {
   // position, destination, lieux et traces GPX (protocole v1.1)
   // + notifications, appels, favoris (protocole v1.2)
   static const uint8_t accepted[] = {BLE_MSG_GPS_FIX, BLE_MSG_DEST, BLE_MSG_PLACE, BLE_MSG_FILE_BEGIN, BLE_MSG_FILE_DATA,
-                                     BLE_MSG_FILE_END, BLE_MSG_NOTIFY, BLE_MSG_CALL, BLE_MSG_CONTACT
+                                     BLE_MSG_FILE_END, BLE_MSG_NOTIFY, BLE_MSG_CALL, BLE_MSG_CONTACT,
+                                     BLE_MSG_NAV, BLE_MSG_NAV_ICON, BLE_MSG_PHONE_STATUS
 #ifdef BOARD_HAS_OTA
                                      , BLE_MSG_WIFI  // réseau Wi-Fi (cartes avec mise à jour / transfert)
 #endif
@@ -163,6 +165,12 @@ static hud::Status currentStatus() {
   sourceStatus(st);
   st.unread = phone::unread;
   st.inCall = phone::callState == BLE_CALL_ACTIVE;
+  st.phoneBatt = phone::battery;
+  st.phoneChg = phone::charging;
+  if (phone::navActive && page != 1) {  // la page de guidage montre déjà tout
+    snprintf(st.navDist, sizeof(st.navDist), "%s", phone::nav.dist[0] ? phone::nav.dist : "guidage");
+    st.navIcon = phone::haveIcon() ? phone::iconBits : nullptr;
+  }
   st.batt = battPct;
   return st;
 }
@@ -447,7 +455,40 @@ static void openPhoneMenu() {
 }
 
 // À chaque tour : fin du bandeau, durée de l'appel, favori « armé » expiré
+// --- Guidage (v1.3) : la page Direction (1) devient la page de guidage tant que le téléphone guide ---
+static bool overlayOpen() { return modalReset || destMenuOpen || bannerOpen || callOpen || phoneMenuOpen || mapPopOpen; }
+
+static void navRedraw() {  // contenu seulement (le cadre est dessiné par enterPage)
+  if (page != 1 || !phone::navActive || overlayOpen()) return;
+  pg_nav::drawContent(scr(), phone::nav, phone::haveIcon() ? phone::iconBits : nullptr);
+}
+
+static void gotoPage(int p);
+
+static void navSet(const BleNav &n) {
+  bool was = phone::navActive;
+  phone::nav = n;
+  phone::navActive = n.active;
+  phone::navAt = millis();
+  if (!was && n.active) {  // début du guidage : on passe sur la page de guidage depuis le compteur
+    if (page == 0 && !overlayOpen()) gotoPage(1);
+    else if (page == 1) pageDirty = true;
+  } else if (was && !n.active) {
+    if (page == 1) pageDirty = true;
+  } else {
+    navRedraw();
+  }
+}
+
 static void phoneTick(uint32_t now) {
+  if (phone::navActive) {  // téléphone perdu : plus de guidage
+    BleLinkInfo bi;
+    bleLinkGetInfo(bi);
+    if (!bi.connected) {
+      BleNav off;
+      navSet(off);
+    }
+  }
   if (bannerOpen && (int32_t)(now - bannerUntil) > 0) {
     bannerOpen = false;
     pageDirty = true;
@@ -592,6 +633,27 @@ static void handlePhoneMessages() {
         }
         break;
       }
+      case BLE_MSG_NAV: {
+        BleNav nv;
+        if (bleParseNav(p, n, nv)) navSet(nv);
+        break;
+      }
+      case BLE_MSG_NAV_ICON: {
+        uint16_t id;
+        if (bleParseNavIcon(p, n, id, phone::iconBits)) {
+          phone::iconId = id;
+          navRedraw();
+        }
+        break;
+      }
+      case BLE_MSG_PHONE_STATUS: {
+        BlePhoneStatus ps;
+        if (bleParsePhoneStatus(p, n, ps)) {
+          phone::battery = ps.battery == 255 ? -1 : ps.battery;
+          phone::charging = ps.charging;
+        }
+        break;
+      }
       case BLE_MSG_CONTACT: {
         BleContact k;
         if (bleParseContact(p, n, k) && phone::receiveContact(k) && phoneMenuOpen) openPhoneMenu();
@@ -696,11 +758,11 @@ static bool makeSprite(int w, int h) {
 
 // --- Barre d'état ---
 static void drawStatusBar(bool force = false) {
-  static char cache[64];
+  static char cache[96];
   hud::Status st = currentStatus();
-  char key[64];
-  snprintf(key, sizeof(key), "%d|%d|%d|%s|%d|%s|%d|%d|%d", st.sats, st.fix, st.rec, st.clock, st.bars, st.info, st.batt,
-           st.unread, st.inCall);
+  char key[96];
+  snprintf(key, sizeof(key), "%d|%d|%d|%s|%d|%s|%d|%d|%d|%d|%d|%s|%u", st.sats, st.fix, st.rec, st.clock, st.bars, st.info,
+           st.batt, st.unread, st.inCall, st.phoneBatt, st.phoneChg, st.navDist, st.navIcon ? phone::iconId : 0u);
   if (!force && strcmp(key, cache) == 0) return;
   strcpy(cache, key);
   hud::statusBar(scr(), st);
@@ -1030,7 +1092,7 @@ static void handleTouch() {
     }
     return;
   }
-  if (page == 1 && e == TE_TAP && touch.x >= 251 && touch.y >= 80 && touch.y <= 140) {  // case DEST
+  if (page == 1 && !phone::navActive && e == TE_TAP && touch.x >= 251 && touch.y >= 80 && touch.y <= 140) {  // case DEST
     openDestMenu();
     return;
   }
@@ -1191,7 +1253,10 @@ static void enterPage() {
 
   drawStatusBar(true);
   if (page == 0) pg_gauge::drawTileFrames(scr());
-  if (page == 1) {
+  if (page == 1 && phone::navActive) {  // page de guidage
+    pg_nav::drawFrame(scr());
+    pg_nav::drawContent(scr(), phone::nav, phone::haveIcon() ? phone::iconBits : nullptr);
+  } else if (page == 1) {
     pg_compass::tile(scr(), 4, "CAP", "", col::TXT, "", "");
     pg_compass::tile(scr(), 251, "DEST.", "", col::ACCENT, "", "");
   }
@@ -1236,7 +1301,7 @@ static void renderFrame(uint32_t now) {
     needleKmh += (kmh - needleKmh) * 0.3f;  // lissage de l'aiguille
     if (fabsf(kmh - needleKmh) < 0.05f) needleKmh = kmh;
     drawDial(gaugeMax, needleKmh, (int)(kmh + 0.5f));
-  } else {
+  } else if (!phone::navActive) {  // page de guidage : redessinée à chaque message NAV seulement
     drawCompass();
   }
 }
@@ -1250,7 +1315,7 @@ static void renderSlow() {
   updatePosNote();
   if (page != 2 || !sdOk) drawStatusBar();
   if (page == 0) drawStats();
-  else if (page == 1) drawDirectionTiles();
+  else if (page == 1 && !phone::navActive) drawDirectionTiles();
   else if (page == 4) settingsRefresh();
 }
 

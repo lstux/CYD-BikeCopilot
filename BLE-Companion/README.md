@@ -60,6 +60,11 @@ Bouton **Téléphone** de l'écran principal :
 - **Appels** (permissions *Téléphone*) : l'état (sonnerie, en ligne, fin) et le nom de l'appelant (lu dans la notification d'appel) vont aux cartes ; la carte peut **décrocher**, **refuser / raccrocher** (Android 9 minimum) et **appeler un favori**.
 - **Favoris** : jusqu'à 8 contacts choisis dans le carnet (l'appli ne lit que le numéro choisi, sans permission « contacts »), envoyés à chaque connexion.
 
+### Guidage et batterie (protocole v1.3)
+
+- **Guidage Google Maps** (écran Téléphone, avec l'accès aux notifications) : la notification de navigation de Maps est lue (distance, rue ou consigne, arrivée) et sa flèche est réduite en image 32 × 32 noir et blanc pour la carte. Si rien n'arrive : désactiver les « Live Updates » de Maps dans les réglages de notifications de l'appli Maps.
+- **Batterie du téléphone** : envoyée à chaque connexion et à chaque changement.
+
 ## Tester sans carte
 
 L'appli gratuite **nRF Connect for Mobile** (sur un second téléphone) sait jouer le rôle d'une carte : créer un serveur GATT avec le service `0a2b0001-ec15-422d-8e42-7dfd3f9bff50`, ses caractéristiques *Device Info* (valeur `01 00 02 01 01`) et *Feed* (écriture sans réponse), et l'annoncer. Les messages reçus dans *Feed* se lisent en hexadécimal et se comparent aux vecteurs de [`PROTOCOL.md`](../common/ble/PROTOCOL.md).

@@ -1,6 +1,9 @@
 package io.github.lstux.blecompanion
 
 import android.app.Notification
+import android.graphics.Bitmap
+import android.graphics.drawable.Icon
+import androidx.core.graphics.drawable.toBitmap
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -8,6 +11,7 @@ import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import io.github.lstux.blecompanion.proto.BikeProto
+import io.github.lstux.blecompanion.proto.NavParse
 
 /**
  * Lit les notifications du téléphone (il faut l'autoriser : Réglages Android → Accès aux notifications,
@@ -18,6 +22,10 @@ import io.github.lstux.blecompanion.proto.BikeProto
  * l'état de l'appel venant de la téléphonie (BridgeService).
  */
 class NotifListener : NotificationListenerService() {
+    companion object {
+        const val MAPS = "com.google.android.apps.maps"
+    }
+
     private val recent = HashMap<String, Long>() // clé + texte -> heure d'envoi (les applis republient souvent)
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -25,6 +33,12 @@ class NotifListener : NotificationListenerService() {
         val n = sbn.notification ?: return
         val x = n.extras ?: return
         val category = n.category ?: ""
+
+        // Guidage Google Maps : notification permanente de navigation
+        if (sbn.packageName == MAPS && (n.flags and Notification.FLAG_ONGOING_EVENT != 0 || category == "navigation")) {
+            if (Store.navEnabled(this)) onMapsNav(n)
+            return
+        }
 
         // Appel en cours / entrant : seulement le nom
         if (category == Notification.CATEGORY_CALL) {
@@ -67,6 +81,54 @@ class NotifListener : NotificationListenerService() {
             sbn.packageName.substringAfterLast('.')
         }
         Bridge.commands.tryEmit(Command.Notify(sbn.key.hashCode() and 0xFFFF, kind, app, title, text))
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.packageName == MAPS && Bridge.nav != null &&
+            (sbn.notification?.flags ?: 0) and Notification.FLAG_ONGOING_EVENT != 0
+        ) {
+            lastNav = ""
+            Bridge.commands.tryEmit(Command.NavStop)
+        }
+    }
+
+    private var lastNav = "" // dernier guidage envoyé (Maps republie sa notification sans cesse)
+    private var lastIconKey = 0
+    private var lastIcon: Pair<Int, ByteArray>? = null
+
+    private fun onMapsNav(n: Notification) {
+        val x = n.extras ?: return
+        val title = (x.getCharSequence(Notification.EXTRA_TITLE) ?: "").toString()
+        val text = (x.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString().trim()
+        val sub = (x.getCharSequence(Notification.EXTRA_SUB_TEXT) ?: "").toString().trim()
+        if (title.isBlank() && text.isBlank()) return
+        val t = NavParse.parseTitle(title)
+        val icon = arrowOf(n)
+        val info = listOf(text, sub).filter { it.isNotEmpty() }.joinToString(" · ")
+        val key = "${t.dist}|${t.instr}|$info|${icon?.first ?: 0}"
+        if (key == lastNav) return
+        lastNav = key
+        Bridge.commands.tryEmit(Command.Nav(icon?.first ?: 0, icon?.second, t.dist, t.instr, info))
+    }
+
+    /** Flèche du prochain virage : grande icône de la notification, réduite en 32 x 32 points noir et blanc. */
+    private fun arrowOf(n: Notification): Pair<Int, ByteArray>? {
+        val bmp: Bitmap = try {
+            val ic: Icon? = n.getLargeIcon()
+            ic?.loadDrawable(this)?.toBitmap(BikeProto.NAV_ICON, BikeProto.NAV_ICON, Bitmap.Config.ARGB_8888)
+                ?: (n.extras?.get(Notification.EXTRA_LARGE_ICON) as? Bitmap)
+                    ?.let { Bitmap.createScaledBitmap(it, BikeProto.NAV_ICON, BikeProto.NAV_ICON, true) }
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        val px = IntArray(BikeProto.NAV_ICON * BikeProto.NAV_ICON)
+        bmp.getPixels(px, 0, BikeProto.NAV_ICON, 0, 0, BikeProto.NAV_ICON, BikeProto.NAV_ICON)
+        val k = px.contentHashCode()
+        if (k == lastIconKey) return lastIcon
+        val bits = NavParse.packIcon(px)
+        lastIconKey = k
+        lastIcon = if (bits.any { it.toInt() != 0 }) NavParse.iconId(bits) to bits else null
+        return lastIcon
     }
 
     /** Dernier message d'une conversation (style « messagerie ») : « Expéditeur : texte » si c'est un groupe. */

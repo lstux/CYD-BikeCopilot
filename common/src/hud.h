@@ -55,7 +55,41 @@ struct Status {
   int batt = -1;      // >= 0 : charge de la batterie en %, affichée à gauche de l'heure
   int unread = 0;     // notifications du téléphone non lues (pastille ; toucher la barre ouvre la liste)
   bool inCall = false;  // appel en cours (écran d'appel masqué)
+  int phoneBatt = -1;   // batterie du téléphone (%), -1 : inconnue / pas de téléphone
+  bool phoneChg = false;
+  char navDist[13] = "";              // guidage en cours (hors page de guidage) : distance du prochain virage
+  const uint8_t *navIcon = nullptr;   // et sa flèche (32 x 32, réduite en 16 x 16)
 };
+
+// Flèche de guidage 32 x 32 (1 bit par point, 4 octets par ligne) agrandie « scale » fois ; scale 0 : réduite de moitié (16 x 16).
+static void navIcon(const Surf &s, const uint8_t *bits, int x, int y, int scale, uint16_t c) {
+  if (scale <= 0) {  // réduction : un point allumé si l'un des 4 l'est
+    for (int r = 0; r < 16; r++)
+      for (int q = 0; q < 16; q++) {
+        bool on = false;
+        for (int k = 0; k < 4 && !on; k++) {
+          int yy = r * 2 + (k >> 1), xx = q * 2 + (k & 1);
+          on = bits[yy * 4 + (xx >> 3)] & (0x80 >> (xx & 7));
+        }
+        if (on) px(s, x + q, y + r, c);
+      }
+    return;
+  }
+  for (int yy = 0; yy < 32; yy++) {
+    const uint8_t *row = bits + yy * 4;
+    int xx = 0;
+    while (xx < 32) {  // suites de points allumés -> un rectangle
+      if (!(row[xx >> 3] & (0x80 >> (xx & 7)))) {
+        xx++;
+        continue;
+      }
+      int x0 = xx;
+      while (xx < 32 && (row[xx >> 3] & (0x80 >> (xx & 7)))) xx++;
+      rect(s, x + x0 * scale, y + yy * scale, (xx - x0) * scale, scale, c);
+    }
+  }
+}
+
 
 static void statusBar(const Surf &s, const Status &st, bool clear = true) {
   if (clear) rect(s, 0, 0, 320, 20, col::BG);
@@ -69,16 +103,33 @@ static void statusBar(const Surf &s, const Status &st, bool clear = true) {
   if (st.info[0]) snprintf(b, sizeof(b), "%s", st.info);
   else snprintf(b, sizeof(b), "%d sat", st.sats);
   int iw = text(s, FONT_S11, 28, 15, b, col::SEC);
+  int nx = 28 + iw + 8;  // suite de la barre, à gauche
   if (st.inCall) {  // appel en cours : pastille verte
-    roundRect(s, 28 + iw + 8, 4, 40, 13, 6.5f, col::OK);
-    text(withBg(s, col::OK), FONT_S9, 28 + iw + 28, 14, "APPEL", col::BG, AL_C);
+    roundRect(s, nx, 4, 40, 13, 6.5f, col::OK);
+    text(withBg(s, col::OK), FONT_S9, nx + 20, 14, "APPEL", col::BG, AL_C);
+    nx += 46;
   } else if (st.unread > 0) {  // notifications non lues : pastille avec le nombre
     char u[6];
     snprintf(u, sizeof(u), "%d", st.unread);
     int w = textWidth(FONT_S9, u) + 10;
     if (w < 15) w = 15;
-    roundRect(s, 28 + iw + 8, 4, w, 13, 6.5f, col::ACCENT);
-    text(withBg(s, col::ACCENT), FONT_S9, 28 + iw + 8 + w / 2, 14, u, col::BG, AL_C);
+    roundRect(s, nx, 4, w, 13, 6.5f, col::ACCENT);
+    text(withBg(s, col::ACCENT), FONT_S9, nx + w / 2, 14, u, col::BG, AL_C);
+    nx += w + 6;
+  }
+  if (st.navDist[0]) {  // guidage : petite flèche + distance du prochain virage
+    if (st.navIcon) navIcon(s, st.navIcon, nx, 2, 0, col::ACCENT);
+    else text(s, FONT_S11, nx + 8, 15, "›", col::ACCENT, AL_C);
+    text(s, FONT_S11, nx + 19, 15, st.navDist, col::ACCENT);
+  } else if (st.phoneBatt >= 0) {  // batterie du téléphone : petit téléphone + %
+    uint16_t c = st.phoneChg ? col::OK : (st.phoneBatt <= 15 ? col::RED : col::TER);
+    roundRect(s, nx, 4, 8, 13, 2, c);
+    roundRect(s, nx + 1, 5, 6, 11, 1.5f, col::BG);
+    int h = (st.phoneBatt * 9 + 50) / 100;
+    if (h > 0) rect(s, nx + 2, 6 + 9 - h, 4, h, c);
+    char p[6];
+    snprintf(p, sizeof(p), "%d%%", st.phoneBatt);
+    text(s, FONT_S11, nx + 12, 15, p, c);
   }
   int cw = text(s, FONT_S13, 316, 16, st.clock, col::TXT, AL_R);
   if (st.batt >= 0) {  // batterie : pourcentage + petite pile, à gauche de l'heure (et du REC)

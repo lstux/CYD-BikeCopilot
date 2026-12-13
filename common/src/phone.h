@@ -96,4 +96,17 @@ static bool receiveContact(const BleContact &c) {
   return true;
 }
 
+// --- guidage (v1.3) ---
+static bool navActive = false;
+static BleNav nav;
+static uint16_t iconId = 0;               // icône reçue (NAV_ICON)
+static uint8_t iconBits[BLE_NAV_ICON_BYTES];
+static uint32_t navAt = 0;                // millis() du dernier NAV (le guidage s'arrête seul sans nouvelles)
+
+static bool haveIcon() { return navActive && nav.iconId != 0 && nav.iconId == iconId; }
+
+// --- état du téléphone ---
+static int battery = -1;  // %, -1 inconnu
+static bool charging = false;
+
 }  // namespace phone

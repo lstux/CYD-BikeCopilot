@@ -138,6 +138,10 @@ object Store {
     fun notifEnabled(ctx: Context) = prefs(ctx).getBoolean("notif", true)
     fun setNotifEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("notif", on).apply()
 
+    /** Guidage de Google Maps vers les cartes. */
+    fun navEnabled(ctx: Context) = prefs(ctx).getBoolean("nav", true)
+    fun setNavEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("nav", on).apply()
+
     /** Toutes les applis (sinon : messages et appels manqués seulement). */
     fun notifAll(ctx: Context) = prefs(ctx).getBoolean("notifAll", false)
     fun setNotifAll(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("notifAll", on).apply()

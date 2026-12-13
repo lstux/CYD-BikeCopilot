@@ -115,7 +115,7 @@ int main() {
     uint8_t buf[8];
     const uint8_t types[] = {BLE_MSG_GPS_FIX};
     const size_t n = bleBuildDeviceInfo(buf, BLE_BOARD_LILYGO_T4, types, 1);
-    CHECK(n == 5 && buf[0] == 1 && buf[1] == 2 && buf[2] == 2 && buf[3] == 1 && buf[4] == 1);
+    CHECK(n == 5 && buf[0] == 1 && buf[1] == BLE_PROTO_MINOR && buf[2] == 2 && buf[3] == 1 && buf[4] == 1);
   }
   // v1.1 : DEST (vecteur de PROTOCOL.md)
   {
@@ -192,6 +192,29 @@ int main() {
     CHECK(bleParseContact(clr, 2, k) && k.count == 0);
     uint8_t a[4];
     CHECK(bleBuildCallAction(a, BLE_ACT_DIAL, 1) == 4 && a[0] == 0x42 && a[1] == 2 && a[2] == 3 && a[3] == 1);
+  }
+  // v1.3 : NAV, NAV_ICON, PHONE_STATUS (vecteurs de PROTOCOL.md)
+  {
+    // NAV en cours, icône 0x0102, « 200 m », « Rue Haute », « 22:30 »
+    const uint8_t nv[] = {0x01, 0x02, 0x01, 0x05, '2', '0', '0', ' ', 'm', 0x09, 'R', 'u', 'e', ' ', 'H', 'a', 'u', 't', 'e',
+                          '2', '2', ':', '3', '0'};
+    BleNav n;
+    CHECK(bleParseNav(nv, sizeof nv, n) && n.active && n.iconId == 0x0102);
+    CHECK(strcmp(n.dist, "200 m") == 0 && strcmp(n.instr, "Rue Haute") == 0 && strcmp(n.info, "22:30") == 0);
+    const uint8_t stop[] = {0x00};
+    CHECK(bleParseNav(stop, 1, n) && !n.active);
+    CHECK(!bleParseNav(nv, 7, n));  // distance tronquée
+    uint8_t ic[3 + BLE_NAV_ICON_BYTES] = {0x02, 0x01, 32};
+    ic[3] = 0x80;  // point en haut à gauche
+    uint8_t bits[BLE_NAV_ICON_BYTES];
+    uint16_t id = 0;
+    CHECK(bleParseNavIcon(ic, sizeof ic, id, bits) && id == 0x0102 && bits[0] == 0x80);
+    CHECK(!bleParseNavIcon(ic, sizeof ic - 1, id, bits));
+    const uint8_t ps[] = {54, 1};
+    BlePhoneStatus st;
+    CHECK(bleParsePhoneStatus(ps, 2, st) && st.battery == 54 && st.charging);
+    const uint8_t bad[] = {150, 0};
+    CHECK(!bleParsePhoneStatus(bad, 2, st));
   }
   printf(fails ? "%d échec(s)\n" : "OK\n", fails);
   return fails ? 1 : 0;

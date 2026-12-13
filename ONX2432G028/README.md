@@ -118,3 +118,8 @@ Avec l'appli BLE-Companion (écran **Téléphone** : accès aux notifications, p
 - **Notifications** : bandeau 7 s en haut de l'écran (appli, expéditeur, début du texte) ; pastille « non lues » dans la barre d'état. Toucher le bandeau ouvre la liste *Téléphone*.
 - **Appel entrant** : écran d'appel avec *Refuser* / *Décrocher* ; en ligne : durée, *Raccrocher* / *Masquer* (pastille verte « APPEL » dans la barre d'état, la toucher rouvre l'écran d'appel). Le son passe par le téléphone ou le casque.
 - **Liste Téléphone** (toucher la barre d'état) : favoris (toucher deux fois pour appeler) et 10 dernières notifications.
+
+## Guidage et batterie du téléphone (protocole v1.3)
+
+- **Guidage Google Maps** : pendant une navigation sur le téléphone, la page Direction devient la page de **guidage** (grande flèche reçue du téléphone, distance du prochain virage, consigne, ligne d'arrivée). Depuis la page compteur, la carte y passe toute seule au début du guidage ; ailleurs, flèche et distance s'affichent dans la barre d'état. Le guidage s'arrête avec celui du téléphone ou si le téléphone se déconnecte.
+- **Batterie du téléphone** : petit téléphone + pourcentage dans la barre d'état (vert en charge).

@@ -31,6 +31,7 @@ struct Settings {
   char routePath[48] = GPX_PATH;  // trace GPX suivie (fin de la trace = destination « trace »)
   int mapTheme = MT_DARK;         // thème de la carte (tuiles tiles_dark / tiles_light)
   int posMode = POS_MODE_DEFAULT; // source de la position : 0 auto, 1 GPS, 2 téléphone (possrc.h)
+  bool blePairReq = false;         // appairage Bluetooth obligatoire (liste Téléphone)
 
   void load() {
     Preferences p;
@@ -55,6 +56,7 @@ struct Settings {
     if (destMode < DM_AUTO || destMode > DM_POINT) destMode = DM_AUTO;
     if (mapTheme < MT_AUTO || mapTheme > MT_LIGHT) mapTheme = MT_DARK;
     if (posMode < 0 || posMode > 2) posMode = POS_MODE_DEFAULT;
+    blePairReq = p.getBool("bpair", false);
   }
 
   void save() {
@@ -72,6 +74,7 @@ struct Settings {
     p.putDouble("plon", pointLon);
     p.putInt("mtheme", mapTheme);
     p.putInt("pmode", posMode);
+    p.putBool("bpair", blePairReq);
     p.putString("pname", pointName);
     p.putString("route", routePath);
     p.end();

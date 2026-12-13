@@ -9,7 +9,7 @@
 namespace pg_dest {
 using namespace gfx;
 
-enum Kind { K_AUTO, K_HOME, K_LASTTRIP, K_POINT, K_PLACE, K_ROUTE, K_SECTION, K_CONTACT, K_NOTIF, K_INFO, K_MEDIA };
+enum Kind { K_AUTO, K_HOME, K_LASTTRIP, K_POINT, K_PLACE, K_ROUTE, K_SECTION, K_CONTACT, K_NOTIF, K_INFO, K_MEDIA, K_ACTION };
 
 struct Entry {
   int kind = K_AUTO;

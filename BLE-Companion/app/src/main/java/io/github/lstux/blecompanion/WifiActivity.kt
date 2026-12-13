@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 /**
  * « Wi-Fi du compteur » : envoie aux cartes connectées (ONX2432G028) le réseau Wi-Fi qu'elles utiliseront pour
  * leurs mises à jour et le mode Transfert. Le nom du réseau est pré-rempli avec celui du téléphone.
- * Attention : la liaison Bluetooth n'est pas chiffrée (pas d'appairage) ; le mot de passe passe en clair, à portée radio.
+ * La carte n'accepte le réseau que sur une liaison chiffrée (téléphone appairé, code affiché par la carte).
  */
 class WifiActivity : AppCompatActivity() {
     private lateinit var status: TextView
@@ -38,7 +38,7 @@ class WifiActivity : AppCompatActivity() {
         })
         root.addView(TextView(this).apply {
             text = "Réseau utilisé par la carte pour ses mises à jour et le transfert de fichiers. " +
-                "La liaison Bluetooth n'est pas chiffrée : le mot de passe passe en clair pendant l'envoi."
+                "Le téléphone doit être appairé avec la carte (code affiché sur la carte) : le mot de passe passe chiffré."
             alpha = 0.8f
             setPadding(0, (8 * d).toInt(), 0, (12 * d).toInt())
         })

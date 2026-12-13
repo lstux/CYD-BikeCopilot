@@ -38,6 +38,9 @@ object BikeProto {
     const val MSG_MEDIA = 0x0F
     const val MSG_WEATHER = 0x10
     const val EVT_WEATHER_REQ = 0x44
+    const val EVT_PAIR_REQUIRED = 0x45
+    const val WIFI_ACK_OK = 0
+    const val WIFI_ACK_NEED_PAIRING = 2
     const val WX_HERE = 0
     const val WX_DEST = 1
     const val EVT_MEDIA_ACTION = 0x43
@@ -201,7 +204,14 @@ object BikeProto {
     }
 
     /** true si c'est l'accusé « réseau Wi-Fi enregistré ». */
-    fun isWifiAck(v: ByteArray): Boolean = v.size >= 3 && (v[0].toInt() and 0xFF) == EVT_WIFI_ACK && v[2].toInt() == 0
+    fun isWifiAck(v: ByteArray): Boolean = wifiAckStatus(v) == WIFI_ACK_OK
+
+    /** Réponse WIFI_ACK : WIFI_ACK_OK, WIFI_ACK_NEED_PAIRING (liaison non chiffrée)… ; null si ce n'en est pas une. */
+    fun wifiAckStatus(v: ByteArray): Int? =
+        if (v.size >= 3 && (v[0].toInt() and 0xFF) == EVT_WIFI_ACK) v[2].toInt() and 0xFF else null
+
+    /** La carte a ignoré un message : appairage obligatoire (liaison non chiffrée). */
+    fun isPairRequired(v: ByteArray): Boolean = v.size >= 2 && (v[0].toInt() and 0xFF) == EVT_PAIR_REQUIRED
 
     fun fileStatusText(status: Int): String = when (status) {
         0 -> "reçue"

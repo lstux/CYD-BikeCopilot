@@ -114,4 +114,18 @@ static int callHit(int x, int y) {
   return 0;
 }
 
+// --- appairage Bluetooth : code à taper sur le téléphone ---
+static void drawPair(const Surf &s, uint32_t passkey) {
+  rect(s, 0, 20, 320, 208, col::BG);
+  card(s, 16, 34, 288, 180, 14, col::CARD, col::BORDER);
+  Surf c = withBg(s, col::CARD);
+  text(c, FONT_S9, 160, 58, "APPAIRAGE BLUETOOTH", col::SEC, AL_C, 1);
+  text(c, FONT_S11, 160, 84, "Tape ce code sur le téléphone :", col::TXT, AL_C);
+  char b[12];
+  snprintf(b, sizeof(b), "%03lu %03lu", (unsigned long)(passkey / 1000), (unsigned long)(passkey % 1000));
+  text(c, FONT_B30, 160, 136, b, col::ACCENT, AL_C);  // B30 : chiffres et espace
+  text(c, FONT_M9, 160, 170, "la liaison sera chiffrée, le téléphone retenu", col::TER, AL_C);
+  text(c, FONT_M9, 160, 196, "toucher pour masquer", col::TER, AL_C);
+}
+
 }  // namespace pg_phone

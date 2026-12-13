@@ -34,4 +34,14 @@ class WeatherTest {
         assertNull(WeatherCalc.rainProb3h(listOf()))
         assertTrue(WeatherCalc.url(48.85661, 2.35222).contains("latitude=48.86&longitude=2.35"))
     }
+
+    @Test
+    fun securite() {
+        assertTrue(BikeProto.isWifiAck(hex("41 01 00")))
+        assertEquals(BikeProto.WIFI_ACK_NEED_PAIRING, BikeProto.wifiAckStatus(hex("41 01 02")))
+        assertTrue(!BikeProto.isWifiAck(hex("41 01 02")))
+        assertNull(BikeProto.wifiAckStatus(hex("40 02 07 02")))
+        assertTrue(BikeProto.isPairRequired(hex("45 00")))
+        assertTrue(!BikeProto.isPairRequired(hex("44 00")))
+    }
 }

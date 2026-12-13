@@ -70,7 +70,8 @@ Le nom GAP de la carte (affiché dans l'appli) est libre, par exemple `BikeCopil
 | `0x42` | carte → téléphone | **CALL_ACTION** (décrocher, refuser/raccrocher, appeler un favori, sur *Event*) | défini (v1.2) |
 | `0x43` | carte → téléphone | **MEDIA_ACTION** (lecture/pause, suivant, précédent, sur *Event*) | défini (v1.4) |
 | `0x44` | carte → téléphone | **WEATHER_REQ** (météo demandée en un point, sur *Event*) | défini (v1.5) |
-| `0x45`–`0x7F` | carte → téléphone | libres (messages d'*Event*) | libre |
+| `0x45` | carte → téléphone | **PAIR_REQUIRED** (message ignoré : appairage obligatoire, sur *Event*) | défini (v1.5) |
+| `0x46`–`0x7F` | carte → téléphone | libres (messages d'*Event*) | libre |
 | `0x80`–`0xFF` | — | expérimental, propre à un projet (non standardisé) | libre |
 
 Un type inconnu est **ignoré** sans erreur (et la connexion reste ouverte).
@@ -172,7 +173,7 @@ Pour les cartes qui utilisent le Wi-Fi (mises à jour, mode Transfert : ONX2432G
 | 1 | `ssidLen` | octets | nom du réseau |
 | 1 + `ssidLen` | 0 … 64 | octets | mot de passe (jusqu'à la fin du message ; vide = réseau ouvert) |
 
-La carte l'enregistre et répond sur *Event* `41 01 00`. **Pas de chiffrement en v1.1** (pas d'appairage) : le mot de passe passe en clair, à portée radio, pendant l'envoi.
+La carte l'enregistre et répond sur *Event* `41 01 00`. Réponse `41 01 02` : refusé, la liaison n'est pas chiffrée (voir « Sécurité »). Le réseau n'est accepté que sur une liaison chiffrée.
 
 Vecteur : réseau « Mais », mot de passe « secret » : `08 0b 04 4d 61 69 73 73 65 63 72 65 74`.
 
@@ -275,6 +276,17 @@ Le téléphone interroge Open-Meteo (conditions actuelles, pluie des 6 heures à
 
 WEATHER_REQ (*Event*) : `44 08 <lat int32 1e-7°> <lon int32 1e-7°>` ; la carte le demande quand sa destination change
 (plus de 1 km) et toutes les 20 min ; le téléphone répond par un WEATHER lieu `1`.
+
+## Sécurité : appairage
+
+Les cartes à écran (CYD, ONX2432G028) demandent l'appairage à chaque connexion (*Security Request*) : LE Secure
+Connections, protection contre l'interception par code (la carte affiche 6 chiffres, le téléphone les saisit),
+clés gardées des deux côtés. Un téléphone déjà appairé chiffre la liaison sans rien demander.
+
+- WIFI n'est accepté que sur une liaison chiffrée (sinon WIFI_ACK `2`).
+- Option de la carte « Appairage obligatoire » : sans chiffrement, toute écriture dans *Feed* est ignorée et la carte
+  envoie PAIR_REQUIRED `45 00` (au plus toutes les 5 s). L'appli lance alors l'appairage.
+- La carte peut oublier tous les téléphones (il faut aussi « oublier » la carte dans les réglages Bluetooth du téléphone).
 
 ## `Device Info` (lecture)
 

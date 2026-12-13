@@ -82,6 +82,15 @@ class BridgeService : Service() {
     @Volatile private var battery = -1 // batterie du téléphone (%), envoyée aux cartes (PHONE_STATUS)
     @Volatile private var charging = false
 
+    // Appairage : état affiché sous chaque carte
+    private val bondReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            @Suppress("DEPRECATION")
+            val d = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
+            links[d.address]?.onBondChanged()
+        }
+    }
+
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -139,6 +148,7 @@ class BridgeService : Service() {
         calls = PhoneCalls(this) { st -> ready().forEach { it.sendCall(st) } }.also { it.start() }
         // Batterie : l'intention « collante » donne tout de suite l'état actuel, puis chaque changement
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
         // Musique : possible seulement avec l'accès aux notifications (sinon nouvel essai depuis l'écran Téléphone)
         media = MediaWatch(this) { m -> ready().forEach { it.sendMedia(m) } }.also { it.start() }
         publish()
@@ -152,6 +162,7 @@ class BridgeService : Service() {
         media?.stop()
         try {
             unregisterReceiver(batteryReceiver)
+            unregisterReceiver(bondReceiver)
         } catch (_: Exception) {
             // service arrêté avant d'avoir démarré
         }
@@ -558,13 +569,35 @@ class BridgeService : Service() {
             refreshDetail()
         }
 
+        private var bondAsked = false
+
+        /** Demande l'appairage (une fois par connexion) si le téléphone ne connaît pas encore la carte. */
+        @SuppressLint("MissingPermission")
+        private fun askBond() {
+            if (bondAsked || device.bondState != BluetoothDevice.BOND_NONE) return
+            bondAsked = true
+            device.createBond()
+        }
+
+        fun onBondChanged() {
+            if (device.bondState == BluetoothDevice.BOND_BONDED) lastStatus = "téléphone appairé : liaison chiffrée"
+            refreshDetail()
+            publish()
+        }
+
+        @SuppressLint("MissingPermission")
         private fun refreshDetail() {
             val progress = if (fileId >= 0 && fileChunks > 0 && fileDone < fileChunks) {
                 "trace « $fileName » : ${fileDone * 100 / fileChunks} %"
             } else {
                 lastStatus
             }
-            detail = "prête · $boardName · MTU $mtu · $sent positions" + if (progress.isNotEmpty()) "\n      $progress" else ""
+            val bond = when (device.bondState) {
+                BluetoothDevice.BOND_BONDED -> " · appairée"
+                BluetoothDevice.BOND_BONDING -> " · appairage…"
+                else -> ""
+            }
+            detail = "prête · $boardName$bond · MTU $mtu · $sent positions" + if (progress.isNotEmpty()) "\n      $progress" else ""
         }
 
         private fun enqueue(op: Op) {
@@ -697,8 +730,20 @@ class BridgeService : Service() {
                 }
                 return
             }
-            if (BikeProto.isWifiAck(v)) {
-                lastStatus = "réseau Wi-Fi enregistré sur la carte"
+            BikeProto.wifiAckStatus(v)?.let { st ->
+                lastStatus = when (st) {
+                    BikeProto.WIFI_ACK_OK -> "réseau Wi-Fi enregistré sur la carte"
+                    BikeProto.WIFI_ACK_NEED_PAIRING -> "Wi-Fi refusé : appaire d'abord le téléphone (code affiché sur la carte)"
+                    else -> "Wi-Fi refusé par la carte ($st)"
+                }
+                if (st == BikeProto.WIFI_ACK_NEED_PAIRING) askBond()
+                refreshDetail()
+                publish()
+                return
+            }
+            if (BikeProto.isPairRequired(v)) {
+                lastStatus = "appairage obligatoire : accepte la demande et tape le code affiché sur la carte"
+                askBond()
                 refreshDetail()
                 publish()
                 return

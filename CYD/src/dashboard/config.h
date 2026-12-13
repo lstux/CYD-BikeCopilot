@@ -12,6 +12,7 @@
 
 // --- Téléphone (appli BLE-Companion) : nom annoncé BikeCopilot-CYD-XXXX ---
 #define BLE_NAME_PREFIX "BikeCopilot-CYD"
+#define BLE_SECURE 1  // appairage chiffré (code affiché par la carte), voir common/src/blelink.h
 #define BLE_BOARD_ID    BLE_BOARD_CYD
 #define POS_MODE_DEFAULT 0   // source de la position au premier démarrage : 0 auto, 1 GPS, 2 téléphone
 #define I2C_SDA_PIN  27

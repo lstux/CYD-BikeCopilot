@@ -44,6 +44,7 @@ enum BleMsgType : uint8_t {
   BLE_EVT_CALL_ACTION = 0x42, // carte -> téléphone (Event) : décrocher, refuser / raccrocher, appeler un favori
   BLE_EVT_MEDIA_ACTION = 0x43,  // carte -> téléphone (Event) : lecture/pause, suivant, précédent
   BLE_EVT_WEATHER_REQ = 0x44,   // carte -> téléphone (Event) : météo demandée en un point (la destination)
+  BLE_EVT_PAIR_REQUIRED = 0x45,  // carte -> téléphone (Event) : message ignoré, appairage obligatoire
 };
 
 enum BleFileKind : uint8_t { BLE_FILE_ROUTE = 1 };  // trace GPX à suivre, rangée dans /routes/
@@ -565,5 +566,16 @@ inline const char* bleWeatherLabel(uint8_t c) {
   if (c == 85 || c == 86) return "averses neige";
   if (c >= 95) return "orage";
   return "?";
+}
+
+// --- sécurité ---------------------------------------------------------------------------------------------
+// WIFI_ACK : 0 réseau enregistré, 2 refusé (liaison non chiffrée : appairer le téléphone d'abord)
+#define BLE_WIFI_ACK_OK 0
+#define BLE_WIFI_ACK_NEED_PAIRING 2
+
+inline size_t bleBuildPairRequired(uint8_t* out) {
+  out[0] = BLE_EVT_PAIR_REQUIRED;
+  out[1] = 0;
+  return 2;
 }
 

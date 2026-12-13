@@ -124,7 +124,10 @@ static void startPhoneLinkIfNeeded() {
                                      , BLE_MSG_WIFI  // réseau Wi-Fi (cartes avec mise à jour / transfert)
 #endif
   };
-  if (cfg.posMode != PM_GPS) bleLinkBegin(BLE_NAME_PREFIX, BLE_BOARD_ID, accepted, sizeof(accepted));
+  if (cfg.posMode != PM_GPS) {
+    bleLinkBegin(BLE_NAME_PREFIX, BLE_BOARD_ID, accepted, sizeof(accepted));
+    bleLinkSetRequired(cfg.blePairReq);
+  }
 }
 
 // Barres et texte de la barre d'état selon la source retenue
@@ -396,7 +399,9 @@ static void applyDestEntry(const pg_dest::Entry &e) {
 }
 
 // --- Téléphone (protocole v1.2) : bandeau de notification, écran d'appel, liste « Téléphone » ---------
-static bool bannerOpen = false, callOpen = false, phoneMenuOpen = false, mediaOpen = false;
+static bool bannerOpen = false, callOpen = false, phoneMenuOpen = false, mediaOpen = false, pairOpen = false;
+static bool pairHidden = false;  // écran d'appairage masqué (le code reste valable)
+static int armedAction = -1;     // action de la liste Téléphone touchée une fois (2 appuis)
 static uint32_t bannerUntil = 0;
 static pg_dest::List phoneList;
 static int armedContact = -1;  // favori touché une fois : un second appui dans les 4 s appelle
@@ -408,7 +413,7 @@ static void sendCallAction(uint8_t action, uint8_t index = 0) {
 }
 
 static void showBanner(const phone::Notif &n) {
-  if (callOpen || destMenuOpen || phoneMenuOpen || mediaOpen || modalReset || mapPopOpen) return;  // pastille seulement
+  if (callOpen || destMenuOpen || phoneMenuOpen || mediaOpen || pairOpen || modalReset || mapPopOpen) return;  // pastille seulement
   pg_phone::drawBanner(scr(), n);
   bannerOpen = true;
   bannerUntil = millis() + 7000;
@@ -425,6 +430,15 @@ static void buildPhoneList() {
   List &l = phoneList;
   l.n = 0;
   l.top = l.acc = 0;
+  {  // Bluetooth : chiffrement, appairage obligatoire, oubli des téléphones
+    BleLinkInfo bi;
+    bleLinkGetInfo(bi);
+    l.add(K_SECTION, "BLUETOOTH");
+    l.add(K_INFO, !bi.connected ? "Aucun téléphone connecté" : (bi.encrypted ? "Liaison chiffrée (appairé)" : "Liaison non chiffrée"));
+    l.add(K_ACTION, "Appairage obligatoire", cfg.blePairReq ? "oui" : "non", 1);
+    Entry &f = l.add(K_ACTION, "Oublier les téléphones appairés", armedAction == 2 ? "toucher encore" : "2 appuis", 2);
+    f.active = armedAction == 2;
+  }
   l.add(K_SECTION, "MUSIQUE");
   if (phone::media.state == BLE_MEDIA_NONE) l.add(K_MEDIA, "Musique", "rien en cours");
   else l.add(K_MEDIA, phone::media.title[0] ? phone::media.title : "Musique",
@@ -469,7 +483,7 @@ static void openPhoneMenu() {
 // À chaque tour : fin du bandeau, durée de l'appel, favori « armé » expiré
 // --- Guidage (v1.3) : la page Direction (1) devient la page de guidage tant que le téléphone guide ---
 static bool overlayOpen() {
-  return modalReset || destMenuOpen || bannerOpen || callOpen || phoneMenuOpen || mediaOpen || mapPopOpen;
+  return modalReset || destMenuOpen || bannerOpen || callOpen || phoneMenuOpen || mediaOpen || pairOpen || mapPopOpen;
 }
 
 static void navRedraw() {  // contenu seulement (le cadre est dessiné par enterPage)
@@ -518,6 +532,33 @@ static void weatherTick(uint32_t now) {
 }
 
 static void phoneTick(uint32_t now) {
+  {  // appairage : code affiché tant qu'il est en cours, puis résultat en bandeau
+    BleLinkInfo bi;
+    bleLinkGetInfo(bi);
+    if (bi.passkey && !pairOpen && !pairHidden && !callOpen) {
+      bannerOpen = phoneMenuOpen = destMenuOpen = mediaOpen = false;
+      pairOpen = true;
+      pg_phone::drawPair(scr(), bi.passkey);
+    } else if (!bi.passkey && (pairOpen || pairHidden)) {
+      pairHidden = false;
+      if (pairOpen) {
+        pairOpen = false;
+        pageDirty = true;
+      }
+    }
+    static uint8_t pending = 0;  // résultat à montrer une fois la page redessinée
+    if (uint8_t r = bleLinkTakePairResult()) pending = r;
+    if (pending && !pageDirty && !overlayOpen()) {
+      uint8_t r = pending;
+      pending = 0;
+      phone::Notif n;
+      n.kind = BLE_NOTIF_OTHER;
+      snprintf(n.app, sizeof(n.app), "Bluetooth");
+      snprintf(n.title, sizeof(n.title), r == 1 ? "Téléphone appairé" : "Appairage échoué");
+      snprintf(n.text, sizeof(n.text), r == 1 ? "La liaison est chiffrée." : "Code faux ou refusé : réessaie depuis le téléphone.");
+      showBanner(n);
+    }
+  }
   if (phone::navActive) {  // téléphone perdu : plus de guidage
     BleLinkInfo bi;
     bleLinkGetInfo(bi);
@@ -535,8 +576,9 @@ static void phoneTick(uint32_t now) {
     lastSec = now;
     pg_phone::drawCallTimer(scr(), (now - phone::callSince) / 1000);
   }
-  if (armedContact >= 0 && (int32_t)(now - armedUntil) > 0) {
+  if ((armedContact >= 0 || armedAction >= 0) && (int32_t)(now - armedUntil) > 0) {
     armedContact = -1;
+    armedAction = -1;
     if (phoneMenuOpen) {
       int top = phoneList.top;
       buildPhoneList();
@@ -548,6 +590,14 @@ static void phoneTick(uint32_t now) {
 
 // Toucher pendant un affichage « téléphone » ; true si l'évènement est consommé
 static bool phoneTouch(TouchEvent e, int x, int y) {
+  if (pairOpen) {
+    if (e == TE_TAP) {
+      pairOpen = false;
+      pairHidden = true;
+      pageDirty = true;
+    }
+    return true;
+  }
   if (mediaOpen && !callOpen) {
     if (e == TE_TAP) {
       int h = pg_media::hit(x, y);
@@ -592,6 +642,23 @@ static bool phoneTouch(TouchEvent e, int x, int y) {
         pageDirty = true;
       } else if (r >= 0 && phoneList.e[r].kind == pg_dest::K_MEDIA) {
         openMedia();
+      } else if (r >= 0 && phoneList.e[r].kind == pg_dest::K_ACTION) {
+        int a = phoneList.e[r].index, top = phoneList.top;
+        if (a == 1) {  // appairage obligatoire : oui / non
+          cfg.blePairReq = !cfg.blePairReq;
+          cfg.save();
+          bleLinkSetRequired(cfg.blePairReq);
+          armedAction = -1;
+        } else if (a == 2 && armedAction == 2) {
+          bleLinkForgetBonds();
+          armedAction = -1;
+        } else {
+          armedAction = a;
+          armedUntil = millis() + 4000;
+        }
+        buildPhoneList();
+        phoneList.top = top;
+        pg_dest::drawRows(scr(), phoneList);
       } else if (r >= 0 && phoneList.e[r].kind == pg_dest::K_CONTACT) {
         int i = phoneList.e[r].index;
         if (armedContact == i) {  // second appui : on appelle
@@ -733,9 +800,14 @@ static void handlePhoneMessages() {
       case BLE_MSG_WIFI: {  // réseau Wi-Fi envoyé par l'appli (mises à jour, transfert)
         BleWifi w;
         if (!bleParseWifi(p, n, w)) break;
-        wnet::store(w.ssid, w.pass);
         uint8_t ack[3];
-        bleLinkNotify(ack, bleBuildWifiAck(ack, 0));
+        if (!m.enc) {  // mot de passe : seulement sur une liaison chiffrée (téléphone appairé)
+          bleLinkNotify(ack, bleBuildWifiAck(ack, BLE_WIFI_ACK_NEED_PAIRING));
+          Serial.println("[ble] réseau Wi-Fi refusé : liaison non chiffrée");
+          break;
+        }
+        wnet::store(w.ssid, w.pass);
+        bleLinkNotify(ack, bleBuildWifiAck(ack, BLE_WIFI_ACK_OK));
         Serial.printf("[ble] réseau Wi-Fi reçu : %s\n", w.ssid);
         if (page == 5) sys::draw();
         break;
@@ -1408,6 +1480,12 @@ static void enterPage() {
   }
   pageDirty = false;
   if (callOpen) openCallScreen();  // appel en cours : l'écran d'appel reste par-dessus
+  else if (pairOpen) {             // appairage en cours : le code reste affiché
+    BleLinkInfo bi;
+    bleLinkGetInfo(bi);
+    if (bi.passkey) pg_phone::drawPair(scr(), bi.passkey);
+    else pairOpen = false;
+  }
 }
 
 static void gotoPage(int p) {
@@ -1543,7 +1621,7 @@ void loop() {
     renderSlow();
   }
   // fenêtre ouverte (confirmation, liste, bandeau, appel) : on ne redessine pas dessous
-  if (modalReset || destMenuOpen || bannerOpen || callOpen || phoneMenuOpen || mediaOpen) return;
+  if (modalReset || destMenuOpen || bannerOpen || callOpen || phoneMenuOpen || mediaOpen || pairOpen) return;
   if (now - lastFrame >= 40) {  // ~25 images/s
     lastFrame = now;
     renderFrame(now);

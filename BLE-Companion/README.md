@@ -18,7 +18,7 @@ C'est l'équivalent « Bluetooth » de SensorServer (qui passe par le Wi-Fi). Pe
 - **Traces GPX** : *Importer un GPX…* ou partager un fichier `.gpx` vers l'appli, puis *Envoyer* : la trace est copiée sur la carte SD de la carte (`/routes/`), vérifiée (CRC), puis suivie tout de suite.
 - Une destination ou une trace demandée alors qu'aucune carte n'est connectée est envoyée à la prochaine qui se connecte.
 - La carte répond aux envois de fichiers sur la caractéristique *Event* (FILE_ACK) ; l'état s'affiche sous chaque carte.
-- **Wi-Fi du compteur** : envoie le réseau Wi-Fi (nom pré-rempli avec celui du téléphone, mot de passe) aux cartes qui l'utilisent (ONX2432G028 : mises à jour, mode Transfert). Le Bluetooth n'étant pas chiffré pour l'instant, le mot de passe passe en clair pendant l'envoi.
+- **Wi-Fi du compteur** : envoie le réseau Wi-Fi (nom pré-rempli avec celui du téléphone, mot de passe) aux cartes qui l'utilisent (ONX2432G028 : mises à jour, mode Transfert). La carte n'accepte le réseau que si le téléphone est appairé (liaison chiffrée).
 
 ## Comment ça s'organise (le B.A.-BA d'un projet Android)
 
@@ -72,6 +72,10 @@ Avec l'accès aux notifications, l'appli suit le lecteur actif du téléphone (s
 ### Météo (protocole v1.5)
 
 L'appli interroge [Open-Meteo](https://open-meteo.com/) (gratuit, sans clé) pour la position du téléphone toutes les 15 minutes environ, et pour la destination quand une carte la demande ; elle envoie un résumé (température, ciel, vent, rafales, pluie des prochaines heures). Interrupteur dans l'écran Téléphone.
+
+### Appairage Bluetooth (CYD, ONX2432G028)
+
+À la connexion, la carte demande l'appairage : Android affiche sa demande, tu tapes le code à 6 chiffres affiché par la carte, une seule fois (le téléphone et la carte se retiennent). La liaison est alors chiffrée (LE Secure Connections, protégée contre l'interception). Sans appairage tout fonctionne, sauf l'envoi du réseau Wi-Fi ; avec « Appairage obligatoire » (liste *Téléphone* de la carte), plus rien n'est accepté sans. L'état (« appairée ») s'affiche sous chaque carte.
 
 ## Tester sans carte
 

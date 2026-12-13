@@ -8,6 +8,12 @@
 // loop() avec bleLinkPollMsg() : la carte SD et l'écran ne sont ainsi touchés que depuis la boucle principale.
 // Quand la file est pleine, le rappel attend (jusqu'à 2 s) : avec des écritures « avec réponse », le téléphone
 // patiente aussi, ce qui règle le débit d'un envoi de fichier.
+//
+// Sécurité (cartes avec écran, BLE_SECURE défini dans config.h) : appairage LE Secure Connections avec protection
+// contre l'interception (code à 6 chiffres affiché par la carte, tapé sur le téléphone), clés gardées (« bonding »).
+// La carte le demande à chaque connexion : un téléphone déjà appairé chiffre la liaison sans rien demander.
+// Le réseau Wi-Fi n'est accepté que sur une liaison chiffrée ; avec « appairage obligatoire », plus rien ne l'est
+// sans chiffrement (la carte répond PAIR_REQUIRED).
 #pragma once
 #include <Arduino.h>
 #include <NimBLEDevice.h>
@@ -20,12 +26,16 @@ struct BleLinkInfo {
   bool connected = false;    // un téléphone est connecté
   uint16_t mtu = 0;          // taille de paquet négociée (0 = pas encore)
   uint32_t msgs = 0;         // positions reçues depuis le démarrage
+  bool encrypted = false;    // liaison chiffrée (téléphone appairé)
+  uint32_t passkey = 0;      // appairage en cours : code à afficher (0 : aucun)
+  uint8_t pairResult = 0;    // dernier appairage : 0 rien, 1 réussi, 2 échoué (remis à 0 par bleLinkTakePairResult)
   char name[24] = "";        // nom de la carte dans l'appli, ex. BikeCopilot-ONX-A1B2
 };
 
 // Un message reçu (en-tête de 2 octets compris), à traiter dans loop()
 struct BleMsg {
   uint16_t len = 0;
+  bool enc = false;  // reçu sur une liaison chiffrée
   uint8_t data[244];
 };
 
@@ -35,17 +45,30 @@ static QueueHandle_t queue = nullptr;  // messages autres que GPS_FIX
 static NimBLECharacteristic *event = nullptr;
 static PhoneSample shared;
 static BleLinkInfo info;
+static volatile bool secRequired = false;  // appairage obligatoire (réglage de la carte)
+
+static void notifyRaw(const uint8_t *data, size_t n) {
+  if (!event) return;
+  event->setValue(data, n);
+  event->notify();
+}
 
 class ServerCb : public NimBLEServerCallbacks {
-  void onConnect(NimBLEServer *) override {
+  void onConnect(NimBLEServer *, ble_gap_conn_desc *desc) override {
     xSemaphoreTake(mtx, portMAX_DELAY);
     info.connected = true;
     info.advertising = false;
+    info.encrypted = desc->sec_state.encrypted;
     xSemaphoreGive(mtx);
+#ifdef BLE_SECURE
+    NimBLEDevice::startSecurity(desc->conn_handle);  // appairé : chiffrement direct ; sinon demande d'appairage
+#endif
   }
   void onDisconnect(NimBLEServer *) override {
     xSemaphoreTake(mtx, portMAX_DELAY);
     info.connected = false;
+    info.encrypted = false;
+    info.passkey = 0;
     info.mtu = 0;
     info.advertising = true;
     xSemaphoreGive(mtx);
@@ -56,16 +79,43 @@ class ServerCb : public NimBLEServerCallbacks {
     info.mtu = mtu;
     xSemaphoreGive(mtx);
   }
+  // Code à afficher pendant l'appairage (la carte affiche, le téléphone saisit)
+  uint32_t onPassKeyRequest() override {
+    uint32_t k = 100000 + esp_random() % 900000;
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    info.passkey = k;
+    xSemaphoreGive(mtx);
+    return k;
+  }
+  void onAuthenticationComplete(ble_gap_conn_desc *desc) override {
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    bool wasPairing = info.passkey != 0;
+    info.encrypted = desc->sec_state.encrypted;
+    info.passkey = 0;
+    if (wasPairing) info.pairResult = info.encrypted ? 1 : 2;
+    xSemaphoreGive(mtx);
+  }
 };
 
 class FeedCb : public NimBLECharacteristicCallbacks {
-  void onWrite(NimBLECharacteristic *c) override {
+  void onWrite(NimBLECharacteristic *c, ble_gap_conn_desc *desc) override {
     auto v = c->getValue();
     const uint8_t *d = (const uint8_t *)v.data();
     size_t n = v.size();
+    const bool enc = desc && desc->sec_state.encrypted;
+    if (secRequired && !enc) {  // appairage obligatoire : on le rappelle au téléphone (au plus toutes les 5 s)
+      static uint32_t last = 0;
+      if (!last || millis() - last > 5000) {
+        last = millis() | 1;
+        uint8_t m[2];
+        notifyRaw(m, bleBuildPairRequired(m));
+      }
+      return;
+    }
     if (n >= 2 && d[0] != BLE_MSG_GPS_FIX) {  // destination, lieux, fichiers : traités par loop()
       if (!queue || n > sizeof(BleMsg::data)) return;
       static BleMsg m;  // un seul rappel à la fois (tâche NimBLE) : statique pour épargner la pile
+      m.enc = enc;
       m.len = (uint16_t)n;
       memcpy(m.data, d, n);
       xQueueSend(queue, &m, pdMS_TO_TICKS(2000));
@@ -99,6 +149,10 @@ static void bleLinkBegin(const char *prefix, BleBoardKind boardId, const uint8_t
 
   NimBLEDevice::init(name);
   NimBLEDevice::setMTU(247);  // le téléphone en demande autant ; minimum exigé par le protocole : 25
+#ifdef BLE_SECURE
+  NimBLEDevice::setSecurityAuth(true, true, true);           // clés gardées, anti-interception, Secure Connections
+  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);    // la carte affiche le code, le téléphone le saisit
+#endif
 
   NimBLEServer *server = NimBLEDevice::createServer();
   server->setCallbacks(new ServerCb());
@@ -167,8 +221,23 @@ static bool bleLinkPollMsg(BleMsg &m) {
 }
 
 // Envoie un message au téléphone (caractéristique Event), s'il est connecté et abonné.
-static void bleLinkNotify(const uint8_t *data, size_t n) {
-  if (!blelink::event) return;
-  blelink::event->setValue(data, n);
-  blelink::event->notify();
+static void bleLinkNotify(const uint8_t *data, size_t n) { blelink::notifyRaw(data, n); }
+
+// Appairage obligatoire : sans liaison chiffrée, les messages du téléphone sont ignorés.
+static void bleLinkSetRequired(bool on) { blelink::secRequired = on; }
+
+// Résultat du dernier appairage (1 réussi, 2 échoué), une seule fois ; 0 sinon.
+static uint8_t bleLinkTakePairResult() {
+  if (!blelink::mtx) return 0;
+  xSemaphoreTake(blelink::mtx, portMAX_DELAY);
+  uint8_t r = blelink::info.pairResult;
+  blelink::info.pairResult = 0;
+  xSemaphoreGive(blelink::mtx);
+  return r;
+}
+
+// Oublie tous les téléphones appairés (il faudra aussi « oublier » la carte dans les réglages Bluetooth du téléphone).
+static void bleLinkForgetBonds() {
+  bleLinkDisconnect();
+  NimBLEDevice::deleteAllBonds();
 }

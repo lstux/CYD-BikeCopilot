@@ -161,3 +161,7 @@ Toucher la barre d'état → liste *Téléphone* → ligne **MUSIQUE** : titre, 
 Page Direction, seconde rangée de tuiles (prévisions Open-Meteo par le téléphone) :
 - **MÉTÉO** : température, ciel, pluie à venir (« pluie ~1 h », « sec 6 h »). Avec une destination, la carte demande aussi la météo là-bas : toucher la tuile pour passer de *ici* à *à dest.* (« MÉTÉO › » quand elle est disponible).
 - **VENT** : vitesse et rafales, et d'où il vient par rapport à ton cap (*de face*, *dans le dos*, *de droite*, *de gauche*) ; triangle ambre sur la rose, du côté d'où vient le vent.
+
+## Appairage Bluetooth
+
+Au premier contact, la carte affiche un code à 6 chiffres à taper dans la demande d'appairage du téléphone ; ensuite la liaison est chiffrée sans rien demander. Liste *Téléphone* (toucher la barre d'état) → **BLUETOOTH** : état de la liaison, **Appairage obligatoire** (oui/non : sans appairage, la carte n'accepte plus rien du téléphone), **Oublier les téléphones appairés** (2 appuis ; oublier aussi la carte dans les réglages Bluetooth du téléphone). Le réseau Wi-Fi n'est accepté que d'un téléphone appairé.

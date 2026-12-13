@@ -1,4 +1,5 @@
-// Liste « Destination » (page Direction, en touchant la case DEST) : plein écran, défilement au doigt.
+// Liste plein écran à défilement au doigt : « Destination » (page Direction, case DEST) et « Téléphone »
+// (barre d'état : favoris à appeler, dernières notifications).
 // Contenu fourni par le tableau de bord : automatique, domicile, fin du dernier trajet, point reçu,
 // lieux du téléphone, traces GPX de /routes/. Dessin pur (aucun accès à la SD ni au BLE).
 #pragma once
@@ -8,7 +9,7 @@
 namespace pg_dest {
 using namespace gfx;
 
-enum Kind { K_AUTO, K_HOME, K_LASTTRIP, K_POINT, K_PLACE, K_ROUTE, K_SECTION };
+enum Kind { K_AUTO, K_HOME, K_LASTTRIP, K_POINT, K_PLACE, K_ROUTE, K_SECTION, K_CONTACT, K_NOTIF, K_INFO };
 
 struct Entry {
   int kind = K_AUTO;
@@ -52,7 +53,8 @@ static void drawRows(const Surf &s, const List &l) {
     uint16_t bg = x.active ? col::SURF2 : col::CARD;
     roundRect(s, 6, y + 2, 302, ROW - 4, 7, bg);
     Surf c = withBg(s, bg);
-    disc(s, 18, y + ROW / 2, 4.0f, x.active ? col::ACCENT : col::DOT);
+    uint16_t dot = x.active ? col::ACCENT : (x.kind == K_CONTACT ? col::OK : col::DOT);
+    disc(s, 18, y + ROW / 2, 4.0f, dot);
     int tw = x.tag[0] ? textWidth(FONT_M9, x.tag) + 10 : 0;
     text(c, FONT_S13, 30, y + ROW / 2 + 5, x.label, x.enabled ? col::TXT : col::TER, AL_L);
     if (x.tag[0]) {
@@ -68,9 +70,9 @@ static void drawRows(const Surf &s, const List &l) {
   }
 }
 
-static void draw(const Surf &s, const List &l, const char *current) {
+static void draw(const Surf &s, const List &l, const char *current, const char *title = "DESTINATION") {
   rect(s, 0, TOP, 320, BOTTOM - TOP + 2, col::BG);
-  text(s, FONT_S9, 12, TOP + 16, "DESTINATION", col::SEC, AL_L, 1);
+  text(s, FONT_S9, 12, TOP + 16, title, col::SEC, AL_L, 1);
   if (current && current[0]) text(s, FONT_M9, 112, TOP + 16, current, col::ACCENT, AL_L);
   roundRect(s, 252, TOP + 3, 60, 19, 6, col::SURF2);
   text(withBg(s, col::SURF2), FONT_S11, 282, TOP + 17, "Fermer", col::TXT, AL_C);
@@ -95,7 +97,7 @@ static int hit(const List &l, int x, int y) {
   int r = (y - LIST_Y) / ROW;
   if (r >= VISIBLE || l.top + r >= l.n) return -2;
   const Entry &e = l.e[l.top + r];
-  return (e.kind == K_SECTION || !e.enabled) ? -2 : l.top + r;
+  return (e.kind == K_SECTION || e.kind == K_INFO || !e.enabled) ? -2 : l.top + r;
 }
 
 }  // namespace pg_dest

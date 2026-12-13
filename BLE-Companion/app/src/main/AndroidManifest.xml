@@ -25,6 +25,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Nom du réseau Wi-Fi du téléphone, pour pré-remplir « Wi-Fi du compteur ». -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Appels, pilotés depuis la carte : état de l'appel, décrocher/raccrocher, appeler un favori (écran « Téléphone »). -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Le téléphone n'est pas obligatoire : sur une tablette, seules les notifications sont proposées. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- L'appli n'a aucun sens sans BLE : le Play Store (ou l'installation) l'écartera des téléphones qui n'en ont pas. -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
@@ -50,6 +56,21 @@
         <activity
             android:name=".WifiActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".PhoneActivity"
+            android:exported="false" />
+
+        <!-- Lecture des notifications (à autoriser par l'utilisateur dans les réglages Android) -->
+        <service
+            android:name=".NotifListener"
+            android:exported="false"
+            android:label="BLE-Companion : notifications vers le compteur"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- Partager vers BLE-Companion : un lieu (texte, lien, geo:) ou une trace GPX -->
         <activity

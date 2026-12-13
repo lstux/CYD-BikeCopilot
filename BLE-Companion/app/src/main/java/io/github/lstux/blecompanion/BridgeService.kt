@@ -67,6 +67,7 @@ class BridgeService : Service() {
     private var gpsText = "en attente du premier point GPS…"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var transferId = 0
+    private var calls: PhoneCalls? = null
 
     override fun onBind(intent: Intent?): IBinder? = null // service « démarré », pas « lié »
 
@@ -107,6 +108,8 @@ class BridgeService : Service() {
         scanner?.startScan(listOf(filter), settings, scanCallback)
 
         scope.launch { Bridge.commands.collect { onCommand(it) } }
+        // Appels : suivi de l'état si la permission est là (sinon les cartes n'ont que les notifications)
+        calls = PhoneCalls(this) { st -> ready().forEach { it.sendCall(st) } }.also { it.start() }
         publish()
         return START_NOT_STICKY
     }
@@ -114,6 +117,7 @@ class BridgeService : Service() {
     override fun onDestroy() {
         running = false
         scope.cancel()
+        calls?.stop()
         locationManager?.removeUpdates(locationListener)
         try {
             scanner?.stopScan(scanCallback)
@@ -212,6 +216,15 @@ class BridgeService : Service() {
                 Bridge.pendingRoute = if (targets.isEmpty()) c.name else null
                 message = if (targets.isEmpty()) "Trace gardée : envoyée dès qu'une carte se connecte" else ""
                 targets.forEach { it.sendFile(c.name, bytes) }
+            }
+            is Command.Notify -> ready().forEach { it.sendNotify(c) }
+            is Command.CallerName -> {
+                val st = calls?.state ?: BikeProto.CALL_IDLE
+                if (st != BikeProto.CALL_IDLE) ready().forEach { it.sendCall(st) }
+            }
+            is Command.SyncContacts -> { // favoris ou permissions changés dans l'écran « Téléphone »
+                calls?.start()
+                ready().forEach { it.sendContacts() }
             }
             is Command.SetWifi -> {
                 val targets = ready().filter { it.acceptsWifi }
@@ -362,6 +375,8 @@ class BridgeService : Service() {
         private fun onReady() {
             if (event != null) enqueue(Op(null, false, KIND_CCCD))
             sendPlaces()
+            sendContacts()
+            calls?.state?.let { if (it != BikeProto.CALL_IDLE) sendCall(it) }
             Bridge.lastGoTo?.let { (p, t) ->
                 if (SystemClock.elapsedRealtime() - t < 3 * 60_000) sendDest(p)
             }
@@ -385,6 +400,24 @@ class BridgeService : Service() {
             val list = Store.places(this@BridgeService).take(Store.MAX_PLACES)
             if (list.isEmpty()) enqueue(Op(BikeProto.encodePlace(0, 0, 0.0, 0.0, ""), false, KIND_MSG))
             list.forEachIndexed { i, p -> enqueue(Op(BikeProto.encodePlace(i, list.size, p.lat, p.lon, p.name), false, KIND_MSG)) }
+        }
+
+        fun sendNotify(n: Command.Notify) {
+            if (info?.accepts(BikeProto.MSG_NOTIFY) != true) return
+            enqueue(Op(BikeProto.encodeNotify(n.id, n.kind, n.app, n.title, n.text), false, KIND_MSG))
+        }
+
+        fun sendCall(state: Int) {
+            if (info?.accepts(BikeProto.MSG_CALL) != true) return
+            enqueue(Op(BikeProto.encodeCall(state, Bridge.callerName), false, KIND_MSG))
+        }
+
+        /** Favoris : un CONTACT par entrée (index/nombre), ou un CONTACT vide pour « aucun ». */
+        fun sendContacts() {
+            if (info?.accepts(BikeProto.MSG_CONTACT) != true) return
+            val list = Store.contacts(this@BridgeService).take(Store.MAX_CONTACTS)
+            if (list.isEmpty()) enqueue(Op(BikeProto.encodeContact(0, 0, "", ""), false, KIND_MSG))
+            list.forEachIndexed { i, c -> enqueue(Op(BikeProto.encodeContact(i, list.size, c.name, c.number), false, KIND_MSG)) }
         }
 
         fun sendWifi(ssid: String, password: String) {
@@ -529,6 +562,14 @@ class BridgeService : Service() {
             onEvent(c.value ?: ByteArray(0))
 
         private fun onEvent(v: ByteArray) {
+            BikeProto.parseCallAction(v)?.let { a ->
+                scope.launch { // TelecomManager : depuis le fil principal
+                    lastStatus = calls?.act(a.action, a.index) ?: "appels non suivis"
+                    refreshDetail()
+                    publish()
+                }
+                return
+            }
             if (BikeProto.isWifiAck(v)) {
                 lastStatus = "réseau Wi-Fi enregistré sur la carte"
                 refreshDetail()

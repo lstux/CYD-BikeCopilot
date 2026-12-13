@@ -53,6 +53,13 @@ Quelques notions qui reviennent :
 
 Pour lancer seulement le test du protocole : `./gradlew test` (ou clic droit sur `BikeProtoTest` → *Run*). Le fichier `gradlew` n'est pas versionné ; Android Studio le génère, sinon `gradle wrapper` dans ce dossier.
 
+### Notifications, appels, favoris (protocole v1.2)
+
+Bouton **Téléphone** de l'écran principal :
+- **Accès aux notifications** (réglage Android, une fois) : messages (SMS, WhatsApp, Signal…) et appels manqués envoyés aux cartes ; option *Toutes les applis*. Les notifications permanentes (musique, navigation) et les résumés de groupe sont ignorés, une notification republiée à l'identique aussi (30 s).
+- **Appels** (permissions *Téléphone*) : l'état (sonnerie, en ligne, fin) et le nom de l'appelant (lu dans la notification d'appel) vont aux cartes ; la carte peut **décrocher**, **refuser / raccrocher** (Android 9 minimum) et **appeler un favori**.
+- **Favoris** : jusqu'à 8 contacts choisis dans le carnet (l'appli ne lit que le numéro choisi, sans permission « contacts »), envoyés à chaque connexion.
+
 ## Tester sans carte
 
 L'appli gratuite **nRF Connect for Mobile** (sur un second téléphone) sait jouer le rôle d'une carte : créer un serveur GATT avec le service `0a2b0001-ec15-422d-8e42-7dfd3f9bff50`, ses caractéristiques *Device Info* (valeur `01 00 02 01 01`) et *Feed* (écriture sans réponse), et l'annoncer. Les messages reçus dans *Feed* se lisent en hexadécimal et se comparent aux vecteurs de [`PROTOCOL.md`](../common/ble/PROTOCOL.md).

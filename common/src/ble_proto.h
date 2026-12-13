@@ -15,7 +15,7 @@
 #define BLE_UUID_EVENT "0a2b0004-ec15-422d-8e42-7dfd3f9bff50"  // Notify : messages de la carte (FILE_ACK…)
 
 #define BLE_PROTO_MAJOR 1
-#define BLE_PROTO_MINOR 1  // 1.1 : DEST, PLACE, FILE_* (téléphone -> carte) et FILE_ACK (carte -> téléphone)
+#define BLE_PROTO_MINOR 2  // 1.1 : DEST, PLACE, FILE_*, WIFI ; 1.2 : NOTIFY, CALL, CONTACT, CALL_ACTION
 #define BLE_MIN_WRITE_LEN 22   // taille du plus gros message v1 (GPS_FIX) : la carte doit accepter au moins ça
 #define BLE_FIX_TIMEOUT_MS 5000  // sans message depuis ce délai, la Fix n'est plus valide
 
@@ -28,8 +28,12 @@ enum BleMsgType : uint8_t {
   BLE_MSG_FILE_DATA = 0x06,   // morceau du fichier : numéro, position, octets
   BLE_MSG_FILE_END = 0x07,    // fin du fichier : la carte vérifie et répond FILE_ACK
   BLE_MSG_WIFI = 0x08,        // réseau Wi-Fi à utiliser (mises à jour, transfert) : nom, mot de passe
+  BLE_MSG_NOTIFY = 0x09,      // notification du téléphone : appli, expéditeur, texte
+  BLE_MSG_CALL = 0x0A,        // état des appels : rien, sonnerie, en appel (+ nom)
+  BLE_MSG_CONTACT = 0x0B,     // un contact favori (index, nombre, nom, numéro)
   BLE_EVT_FILE_ACK = 0x40,    // carte -> téléphone (Event) : numéro, résultat (BleFileStatus)
   BLE_EVT_WIFI_ACK = 0x41,    // carte -> téléphone (Event) : 0 = réseau enregistré
+  BLE_EVT_CALL_ACTION = 0x42, // carte -> téléphone (Event) : décrocher, refuser / raccrocher, appeler un favori
 };
 
 enum BleFileKind : uint8_t { BLE_FILE_ROUTE = 1 };  // trace GPX à suivre, rangée dans /routes/
@@ -328,4 +332,85 @@ inline size_t bleBuildWifiAck(uint8_t* out, uint8_t status) {
   out[1] = 1;
   out[2] = status;
   return 3;
+}
+
+// ================================================================== v1.2 : notifications, appels, favoris
+
+enum BleNotifyKind : uint8_t { BLE_NOTIF_MESSAGE = 1, BLE_NOTIF_OTHER = 2, BLE_NOTIF_MISSED_CALL = 3 };
+enum BleCallState : uint8_t { BLE_CALL_IDLE = 0, BLE_CALL_RINGING = 1, BLE_CALL_ACTIVE = 2 };
+enum BleCallAction : uint8_t { BLE_ACT_ANSWER = 1, BLE_ACT_REJECT = 2, BLE_ACT_DIAL = 3 };  // REJECT : refuser ou raccrocher
+
+// Champ « longueur (uint8) + octets » ; avance pos. Faux si le message est trop court.
+inline bool bleTakeField(const uint8_t* p, size_t len, size_t& pos, char* out, size_t max) {
+  if (pos >= len) return false;
+  size_t n = p[pos++];
+  if (pos + n > len) return false;
+  bleCopyName(out, max, p + pos, n);
+  pos += n;
+  return true;
+}
+
+struct BleNotify {
+  uint16_t id = 0;
+  uint8_t kind = BLE_NOTIF_OTHER;
+  char app[21] = "";     // nom de l'appli (WhatsApp, Messages…)
+  char title[33] = "";   // expéditeur
+  char text[121] = "";   // début du texte
+};
+
+// NOTIFY : id (uint16), nature (uint8), appli (longueur + octets), expéditeur (longueur + octets), texte (jusqu'à la fin)
+inline bool bleParseNotify(const uint8_t* p, size_t len, BleNotify& n) {
+  if (len < 5) return false;
+  n = BleNotify();
+  n.id = bleU16(p);
+  n.kind = p[2];
+  size_t pos = 3;
+  if (!bleTakeField(p, len, pos, n.app, sizeof(n.app))) return false;
+  if (!bleTakeField(p, len, pos, n.title, sizeof(n.title))) return false;
+  bleCopyName(n.text, sizeof(n.text), p + pos, len - pos);
+  return true;
+}
+
+struct BleCall {
+  uint8_t state = BLE_CALL_IDLE;
+  char name[33] = "";  // nom ou numéro de l'interlocuteur (vide : inconnu)
+};
+
+// CALL : état (uint8, BleCallState), puis le nom jusqu'à la fin
+inline bool bleParseCall(const uint8_t* p, size_t len, BleCall& c) {
+  if (len < 1 || p[0] > BLE_CALL_ACTIVE) return false;
+  c = BleCall();
+  c.state = p[0];
+  bleCopyName(c.name, sizeof(c.name), p + 1, len - 1);
+  return true;
+}
+
+struct BleContact {
+  uint8_t index = 0, count = 0;  // count = 0 : liste vide
+  char name[25] = "";
+  char number[21] = "";
+};
+
+// CONTACT : index (uint8), nombre (uint8), nom (longueur + octets), numéro (jusqu'à la fin). Comme PLACE :
+// liste remplacée à la réception du dernier (index = nombre - 1) ; nombre 0 : liste vide.
+inline bool bleParseContact(const uint8_t* p, size_t len, BleContact& c) {
+  if (len < 2) return false;
+  c = BleContact();
+  c.index = p[0];
+  c.count = p[1];
+  if (c.count == 0) return true;
+  if (c.index >= c.count) return false;
+  size_t pos = 2;
+  if (!bleTakeField(p, len, pos, c.name, sizeof(c.name))) return false;
+  bleCopyName(c.number, sizeof(c.number), p + pos, len - pos);
+  return c.number[0] != 0;
+}
+
+// CALL_ACTION (Event) : 4 octets prêts à notifier ; index : contact favori pour BLE_ACT_DIAL
+inline size_t bleBuildCallAction(uint8_t* out, uint8_t action, uint8_t index = 0) {
+  out[0] = BLE_EVT_CALL_ACTION;
+  out[1] = 2;
+  out[2] = action;
+  out[3] = index;
+  return 4;
 }

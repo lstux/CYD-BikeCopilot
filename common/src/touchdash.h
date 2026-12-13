@@ -39,6 +39,8 @@
 #include "places.h"
 #include "routes.h"
 #include "destlist.h"
+#include "phone.h"
+#include "phoneui.h"
 
 #ifndef TFT_ROTATION
 #define TFT_ROTATION 1
@@ -111,8 +113,9 @@ static void pollGps() {
 // Le Bluetooth ne démarre que si le téléphone peut servir (Auto ou Tél.) : sans lui, plus de mémoire libre.
 static void startPhoneLinkIfNeeded() {
   // position, destination, lieux et traces GPX (protocole v1.1)
+  // + notifications, appels, favoris (protocole v1.2)
   static const uint8_t accepted[] = {BLE_MSG_GPS_FIX, BLE_MSG_DEST, BLE_MSG_PLACE, BLE_MSG_FILE_BEGIN, BLE_MSG_FILE_DATA,
-                                     BLE_MSG_FILE_END
+                                     BLE_MSG_FILE_END, BLE_MSG_NOTIFY, BLE_MSG_CALL, BLE_MSG_CONTACT
 #ifdef BOARD_HAS_OTA
                                      , BLE_MSG_WIFI  // réseau Wi-Fi (cartes avec mise à jour / transfert)
 #endif
@@ -158,6 +161,8 @@ static hud::Status currentStatus() {
   st.rec = ls == TripLogger::ACTIVE ? 2 : (ls == TripLogger::PENDING ? 1 : 0);
   localTime(st.clock, sizeof(st.clock));
   sourceStatus(st);
+  st.unread = phone::unread;
+  st.inCall = phone::callState == BLE_CALL_ACTIVE;
   st.batt = battPct;
   return st;
 }
@@ -380,6 +385,147 @@ static void applyDestEntry(const pg_dest::Entry &e) {
   }
 }
 
+// --- Téléphone (protocole v1.2) : bandeau de notification, écran d'appel, liste « Téléphone » ---------
+static bool bannerOpen = false, callOpen = false, phoneMenuOpen = false;
+static uint32_t bannerUntil = 0;
+static pg_dest::List phoneList;
+static int armedContact = -1;  // favori touché une fois : un second appui dans les 4 s appelle
+static uint32_t armedUntil = 0;
+
+static void sendCallAction(uint8_t action, uint8_t index = 0) {
+  uint8_t m[4];
+  bleLinkNotify(m, bleBuildCallAction(m, action, index));
+}
+
+static void showBanner(const phone::Notif &n) {
+  if (callOpen || destMenuOpen || phoneMenuOpen || modalReset || mapPopOpen) return;  // pastille seulement
+  pg_phone::drawBanner(scr(), n);
+  bannerOpen = true;
+  bannerUntil = millis() + 7000;
+}
+
+static void openCallScreen() {
+  bannerOpen = phoneMenuOpen = destMenuOpen = false;
+  callOpen = true;
+  pg_phone::drawCall(scr(), phone::callState, phone::callName, (millis() - phone::callSince) / 1000);
+}
+
+static void buildPhoneList() {
+  using namespace pg_dest;
+  List &l = phoneList;
+  l.n = 0;
+  l.top = l.acc = 0;
+  l.add(K_SECTION, "FAVORIS · 2 APPUIS POUR APPELER");
+  if (phone::contactN == 0) l.add(K_INFO, "Aucun favori (appli BLE-Companion)");
+  for (int i = 0; i < phone::contactN; i++) {
+    Entry &e = l.add(K_CONTACT, phone::contacts[i].name, i == armedContact ? "appeler ?" : phone::contacts[i].number, i);
+    e.active = i == armedContact;
+  }
+  l.add(K_SECTION, "DERNIÈRES NOTIFICATIONS");
+  if (phone::notifN == 0) l.add(K_INFO, "Aucune notification");
+  for (int i = 0; i < phone::notifN; i++) {
+    const phone::Notif &n = phone::notifs[i];
+    char lab[80], tag[14];
+    snprintf(lab, sizeof(lab), "%s%s%s", n.title, n.title[0] && n.text[0] ? " : " : "", n.text);
+    uint32_t m = (millis() - n.at) / 60000;
+    if (m < 1) snprintf(tag, sizeof(tag), "maintenant");
+    else if (m < 60) snprintf(tag, sizeof(tag), "%lu min", (unsigned long)m);
+    else snprintf(tag, sizeof(tag), "%lu h", (unsigned long)(m / 60));
+    l.add(K_NOTIF, lab, tag, i);
+  }
+}
+
+static void openPhoneMenu() {
+  bannerOpen = destMenuOpen = false;
+  phone::unread = 0;
+  armedContact = -1;
+  buildPhoneList();
+  BleLinkInfo bi;
+  bleLinkGetInfo(bi);
+  pg_dest::draw(scr(), phoneList, bi.connected ? "téléphone connecté" : "téléphone non connecté", "TÉLÉPHONE");
+  phoneMenuOpen = true;
+}
+
+// À chaque tour : fin du bandeau, durée de l'appel, favori « armé » expiré
+static void phoneTick(uint32_t now) {
+  if (bannerOpen && (int32_t)(now - bannerUntil) > 0) {
+    bannerOpen = false;
+    pageDirty = true;
+  }
+  static uint32_t lastSec = 0;
+  if (callOpen && phone::callState == BLE_CALL_ACTIVE && now - lastSec >= 1000) {
+    lastSec = now;
+    pg_phone::drawCallTimer(scr(), (now - phone::callSince) / 1000);
+  }
+  if (armedContact >= 0 && (int32_t)(now - armedUntil) > 0) {
+    armedContact = -1;
+    if (phoneMenuOpen) {
+      int top = phoneList.top;
+      buildPhoneList();
+      phoneList.top = top;
+      pg_dest::drawRows(scr(), phoneList);
+    }
+  }
+}
+
+// Toucher pendant un affichage « téléphone » ; true si l'évènement est consommé
+static bool phoneTouch(TouchEvent e, int x, int y) {
+  if (callOpen) {
+    if (e == TE_TAP) {
+      int h = pg_phone::callHit(x, y);
+      if (h == 1) sendCallAction(BLE_ACT_REJECT);  // refuser ou raccrocher ; l'écran se ferme sur l'état « rien »
+      else if (h == 2 && phone::callState == BLE_CALL_RINGING) sendCallAction(BLE_ACT_ANSWER);
+      else if (h == 2) {  // Masquer : retour au tableau de bord, pastille APPEL dans la barre d'état
+        callOpen = false;
+        pageDirty = true;
+      }
+    }
+    return true;
+  }
+  if (bannerOpen) {
+    if (e == TE_TAP) {
+      bannerOpen = false;
+      if (pg_phone::bannerHit(x, y)) openPhoneMenu();
+      else pageDirty = true;
+    }
+    return e == TE_TAP;
+  }
+  if (phoneMenuOpen) {
+    if (e == TE_DRAG) {
+      if (pg_dest::drag(phoneList, touch.dy)) pg_dest::drawRows(scr(), phoneList);
+    } else if (e == TE_TAP) {
+      int r = pg_dest::hit(phoneList, x, y);
+      if (r == -1) {
+        phoneMenuOpen = false;
+        pageDirty = true;
+      } else if (r >= 0 && phoneList.e[r].kind == pg_dest::K_CONTACT) {
+        int i = phoneList.e[r].index;
+        if (armedContact == i) {  // second appui : on appelle
+          sendCallAction(BLE_ACT_DIAL, (uint8_t)i);
+          armedContact = -1;
+          phoneMenuOpen = false;
+          pageDirty = true;
+        } else {
+          armedContact = i;
+          armedUntil = millis() + 4000;
+          int top = phoneList.top;
+          buildPhoneList();
+          phoneList.top = top;
+          pg_dest::drawRows(scr(), phoneList);
+        }
+      }
+    }
+    return true;
+  }
+  // barre d'état touchée : appel masqué -> écran d'appel ; sinon liste « Téléphone »
+  if (e == TE_TAP && y < 20 && !destMenuOpen && !modalReset && !mapPopOpen) {
+    if (phone::callState != BLE_CALL_IDLE) openCallScreen();
+    else openPhoneMenu();
+    return true;
+  }
+  return false;
+}
+
 // --- Messages du téléphone (protocole v1.1) : destination, lieux, traces GPX ---
 static void gotoPage(int p);
 
@@ -420,6 +566,35 @@ static void handlePhoneMessages() {
         const uint8_t *d;
         size_t dn;
         if (bleParseFileData(p, n, id, off, d, dn)) routes::data(id, off, d, dn);
+        break;
+      }
+      case BLE_MSG_NOTIFY: {
+        BleNotify nt;
+        if (!bleParseNotify(p, n, nt)) break;
+        const phone::Notif &x = phone::addNotif(nt, millis());
+        Serial.printf("[ble] notification : %s / %s\n", x.app, x.title);
+        showBanner(x);
+        if (phoneMenuOpen) openPhoneMenu();
+        break;
+      }
+      case BLE_MSG_CALL: {
+        BleCall c;
+        if (!bleParseCall(p, n, c)) break;
+        uint8_t before = phone::callState;
+        phone::setCall(c, millis());
+        if (c.state == BLE_CALL_IDLE) {
+          if (callOpen) {
+            callOpen = false;
+            pageDirty = true;
+          }
+        } else if (c.state != before || callOpen) {
+          openCallScreen();  // sonnerie, appel décroché (ici ou sur le téléphone)
+        }
+        break;
+      }
+      case BLE_MSG_CONTACT: {
+        BleContact k;
+        if (bleParseContact(p, n, k) && phone::receiveContact(k) && phoneMenuOpen) openPhoneMenu();
         break;
       }
 #ifdef BOARD_HAS_OTA
@@ -524,7 +699,8 @@ static void drawStatusBar(bool force = false) {
   static char cache[64];
   hud::Status st = currentStatus();
   char key[64];
-  snprintf(key, sizeof(key), "%d|%d|%d|%s|%d|%s|%d", st.sats, st.fix, st.rec, st.clock, st.bars, st.info, st.batt);
+  snprintf(key, sizeof(key), "%d|%d|%d|%s|%d|%s|%d|%d|%d", st.sats, st.fix, st.rec, st.clock, st.bars, st.info, st.batt,
+           st.unread, st.inCall);
   if (!force && strcmp(key, cache) == 0) return;
   strcpy(cache, key);
   hud::statusBar(scr(), st);
@@ -817,6 +993,7 @@ static void handleTouch() {
   touch.dragMode = modalReset ? DRAG_NONE : (page == 2 ? DRAG_XY : (page == 3 ? (histSel >= 0 ? DRAG_XY : DRAG_Y) : DRAG_NONE));
   TouchEvent e = touch.poll(millis());
   if (e == TE_NONE) return;
+  if (phoneTouch(e, touch.x, touch.y)) return;
   if (e == TE_DRAG) {
     if (destMenuOpen) {
       if (pg_dest::drag(destList, touch.dy)) pg_dest::drawRows(scr(), destList);
@@ -989,6 +1166,8 @@ static void enterPage() {
   modalReset = false;
   destMenuOpen = false;
   mapPopOpen = false;
+  bannerOpen = false;
+  phoneMenuOpen = false;
   tft.fillScreen(col::BG);
   frameForce = true;
   if (page == 0) {
@@ -1031,6 +1210,7 @@ static void enterPage() {
     tft.drawString("Memoire insuffisante", 160, 120, 4);
   }
   pageDirty = false;
+  if (callOpen) openCallScreen();  // appel en cours : l'écran d'appel reste par-dessus
 }
 
 static void gotoPage(int p) {
@@ -1104,6 +1284,7 @@ void setup() {
   sdOk = boardSdBegin();
   Serial.printf("Carte SD : %s\n", sdOk ? "OK" : "absente");
   places::load();
+  phone::loadContacts();
   if (sdOk) routes::scan();
   if (sdOk && (track.load(cfg.routePath) || track.load(GPX_PATH))) {
     Serial.printf("Trace GPX : %d points, %.1f km\n", track.count(), track.totalM() / 1000.0f);
@@ -1147,6 +1328,7 @@ void loop() {
   }
   handleButton();
   handlePhoneMessages();
+  phoneTick(millis());
 #ifdef BOARD_HAS_OTA
   fwup::tick(millis());
   if (page == 5) sys::loop();
@@ -1162,7 +1344,8 @@ void loop() {
     enterPage();
     renderSlow();
   }
-  if (modalReset || destMenuOpen) return;  // fenêtre de confirmation : on ne redessine pas dessous
+  // fenêtre ouverte (confirmation, liste, bandeau, appel) : on ne redessine pas dessous
+  if (modalReset || destMenuOpen || bannerOpen || callOpen || phoneMenuOpen) return;
   if (now - lastFrame >= 40) {  // ~25 images/s
     lastFrame = now;
     renderFrame(now);

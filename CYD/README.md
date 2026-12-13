@@ -140,3 +140,9 @@ Avec l'appli [BLE-Companion](../BLE-Companion/README.md) (protocole v1.1) :
 - **Traces GPX** : envoyées sur la carte SD (`/routes/`), suivies tout de suite (page Carte).
 - Page Direction → case **DEST** : liste *Destination* (automatique, domicile, fin du dernier trajet, lieux du téléphone, traces de `/routes/` et `/route.gpx`). Glisser pour faire défiler, toucher pour choisir.
 
+## Notifications et appels (protocole v1.2)
+
+Avec l'appli BLE-Companion (écran **Téléphone** : accès aux notifications, permissions d'appel, favoris) :
+- **Notifications** : bandeau 7 s en haut de l'écran (appli, expéditeur, début du texte) ; pastille « non lues » dans la barre d'état. Toucher le bandeau ouvre la liste *Téléphone*.
+- **Appel entrant** : écran d'appel avec *Refuser* / *Décrocher* ; en ligne : durée, *Raccrocher* / *Masquer* (pastille verte « APPEL » dans la barre d'état, la toucher rouvre l'écran d'appel). Le son passe par le téléphone ou le casque.
+- **Liste Téléphone** (toucher la barre d'état) : favoris (toucher deux fois pour appeler) et 10 dernières notifications.

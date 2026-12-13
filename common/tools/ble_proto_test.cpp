@@ -115,7 +115,7 @@ int main() {
     uint8_t buf[8];
     const uint8_t types[] = {BLE_MSG_GPS_FIX};
     const size_t n = bleBuildDeviceInfo(buf, BLE_BOARD_LILYGO_T4, types, 1);
-    CHECK(n == 5 && buf[0] == 1 && buf[1] == 1 && buf[2] == 2 && buf[3] == 1 && buf[4] == 1);
+    CHECK(n == 5 && buf[0] == 1 && buf[1] == 2 && buf[2] == 2 && buf[3] == 1 && buf[4] == 1);
   }
   // v1.1 : DEST (vecteur de PROTOCOL.md)
   {
@@ -168,6 +168,30 @@ int main() {
     CHECK(!bleParseWifi(bad, sizeof bad, x));
     uint8_t ack[3];
     CHECK(bleBuildWifiAck(ack, 0) == 3 && ack[0] == 0x41 && ack[1] == 1 && ack[2] == 0);
+  }
+  // v1.2 : NOTIFY, CALL, CONTACT, CALL_ACTION (vecteurs de PROTOCOL.md)
+  {
+    // NOTIFY id 0x1234, message, « Messages », « Léa », « On se retrouve à 18h ? »
+    const uint8_t nt[] = {0x34, 0x12, 0x01, 0x08, 'M', 'e', 's', 's', 'a', 'g', 'e', 's', 0x04, 'L', 0xC3, 0xA9, 'a',
+                          'O', 'n', ' ', 's', 'e', ' ', 'r', 'e', 't', 'r', 'o', 'u', 'v', 'e', ' ', 0xC3, 0xA0, ' ', '1', '8', 'h', ' ', '?'};
+    BleNotify n;
+    CHECK(bleParseNotify(nt, sizeof nt, n) && n.id == 0x1234 && n.kind == BLE_NOTIF_MESSAGE);
+    CHECK(strcmp(n.app, "Messages") == 0 && strcmp(n.title, "L\xC3\xA9" "a") == 0 && strcmp(n.text, "On se retrouve \xC3\xA0 18h ?") == 0);
+    CHECK(!bleParseNotify(nt, 10, n));  // expéditeur tronqué
+    const uint8_t call[] = {0x01, 'L', 0xC3, 0xA9, 'a'};
+    BleCall c;
+    CHECK(bleParseCall(call, sizeof call, c) && c.state == BLE_CALL_RINGING && strcmp(c.name, "L\xC3\xA9" "a") == 0);
+    const uint8_t idle[] = {0x00};
+    CHECK(bleParseCall(idle, 1, c) && c.state == BLE_CALL_IDLE && c.name[0] == 0);
+    const uint8_t badc[] = {0x07};
+    CHECK(!bleParseCall(badc, 1, c));
+    const uint8_t ct[] = {0x00, 0x02, 0x05, 'M', 'a', 'm', 'a', 'n', '+', '3', '3', '6', '1', '2', '3', '4', '5', '6', '7', '8'};
+    BleContact k;
+    CHECK(bleParseContact(ct, sizeof ct, k) && k.index == 0 && k.count == 2 && strcmp(k.name, "Maman") == 0 && strcmp(k.number, "+33612345678") == 0);
+    const uint8_t clr[] = {0x00, 0x00};
+    CHECK(bleParseContact(clr, 2, k) && k.count == 0);
+    uint8_t a[4];
+    CHECK(bleBuildCallAction(a, BLE_ACT_DIAL, 1) == 4 && a[0] == 0x42 && a[1] == 2 && a[2] == 3 && a[3] == 1);
   }
   printf(fails ? "%d échec(s)\n" : "OK\n", fails);
   return fails ? 1 : 0;

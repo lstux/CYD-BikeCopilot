@@ -107,4 +107,24 @@ class BikeProtoTest {
         assertNull(BikeProto.encodeWifi("a".repeat(33), "x"))
         assertTrue(BikeProto.isWifiAck(hex("41 01 00")))
     }
+
+    @Test
+    fun notificationsEtAppels() {
+        assertArrayEquals(
+            hex("09 28 34 12 01 08 4d 65 73 73 61 67 65 73 04 4c c3 a9 61 4f 6e 20 73 65 20 72 65 74 72 6f 75 76 65 20 c3 a0 20 31 38 68 20 3f"),
+            BikeProto.encodeNotify(0x1234, BikeProto.NOTIF_MESSAGE, "Messages", "Léa", "On se retrouve à 18h ?"),
+        )
+        assertArrayEquals(hex("0a 05 01 4c c3 a9 61"), BikeProto.encodeCall(BikeProto.CALL_RINGING, "Léa"))
+        assertArrayEquals(hex("0a 01 00"), BikeProto.encodeCall(BikeProto.CALL_IDLE, ""))
+        assertArrayEquals(
+            hex("0b 14 00 02 05 4d 61 6d 61 6e 2b 33 33 36 31 32 33 34 35 36 37 38"),
+            BikeProto.encodeContact(0, 2, "Maman", "+33612345678"),
+        )
+        assertArrayEquals(hex("0b 02 00 00"), BikeProto.encodeContact(0, 0, "", ""))
+        val a = BikeProto.parseCallAction(hex("42 02 03 01"))
+        assertNotNull(a)
+        assertEquals(BikeProto.ACT_DIAL, a!!.action)
+        assertEquals(1, a.index)
+        assertNull(BikeProto.parseCallAction(hex("40 02 03 01")))
+    }
 }

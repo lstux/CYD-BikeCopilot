@@ -125,4 +125,52 @@ object Store {
             Math.cos(Math.toRadians(a.first)) * Math.cos(Math.toRadians(b.first)) * Math.sin(dLon / 2).let { it * it }
         return 2 * r * Math.asin(Math.sqrt(h))
     }
+
+    // ------------------------------------------------------------ téléphone : réglages et favoris
+
+    const val MAX_CONTACTS = 8 // comme PHONE_CONTACTS côté carte
+
+    data class Contact(val name: String, val number: String)
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("store", Context.MODE_PRIVATE)
+
+    /** Envoyer les notifications aux cartes. */
+    fun notifEnabled(ctx: Context) = prefs(ctx).getBoolean("notif", true)
+    fun setNotifEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("notif", on).apply()
+
+    /** Toutes les applis (sinon : messages et appels manqués seulement). */
+    fun notifAll(ctx: Context) = prefs(ctx).getBoolean("notifAll", false)
+    fun setNotifAll(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("notifAll", on).apply()
+
+    fun contacts(ctx: Context): List<Contact> = try {
+        val a = JSONArray(prefs(ctx).getString("contacts", "[]"))
+        (0 until a.length()).map { Contact(a.getJSONObject(it).getString("name"), a.getJSONObject(it).getString("number")) }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun saveContacts(ctx: Context, l: List<Contact>) {
+        val a = JSONArray()
+        l.forEach { a.put(JSONObject().put("name", it.name).put("number", it.number)) }
+        prefs(ctx).edit().putString("contacts", a.toString()).apply()
+    }
+
+    fun addContact(ctx: Context, c: Contact): Boolean {
+        val l = contacts(ctx).filter { it.number != c.number }.toMutableList()
+        if (l.size >= MAX_CONTACTS) return false
+        l.add(c)
+        saveContacts(ctx, l)
+        return true
+    }
+
+    fun removeContact(ctx: Context, number: String) = saveContacts(ctx, contacts(ctx).filter { it.number != number })
+
+    fun moveContact(ctx: Context, number: String, delta: Int) {
+        val l = contacts(ctx).toMutableList()
+        val i = l.indexOfFirst { it.number == number }
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= l.size) return
+        l.add(j, l.removeAt(i))
+        saveContacts(ctx, l)
+    }
 }

@@ -1,4 +1,4 @@
-# Protocole BLE BikeCopilot — version 1.1
+# Protocole BLE BikeCopilot — version 1.2
 
 Standard commun entre l'appli Android [BLE-Companion](../../BLE-Companion/README.md) et les cartes (T4, Waveshare C6, CYD…).
 Les cartes ne font que **s'annoncer et recevoir** ; le téléphone est le *central* : il scanne, se connecte, et écrit.
@@ -56,10 +56,14 @@ Le nom GAP de la carte (affiché dans l'appli) est libre, par exemple `BikeCopil
 | `0x06` | téléphone → carte | **FILE_DATA** (morceau de fichier) | défini (v1.1) |
 | `0x07` | téléphone → carte | **FILE_END** (fin de fichier) | défini (v1.1) |
 | `0x08` | téléphone → carte | **WIFI** (réseau Wi-Fi de la carte : nom, mot de passe) | défini (v1.1) |
-| `0x09`–`0x3F` | téléphone → carte | libres (météo, notifications, cadence…) | libre |
+| `0x09` | téléphone → carte | **NOTIFY** (notification : appli, expéditeur, texte) | défini (v1.2) |
+| `0x0A` | téléphone → carte | **CALL** (état de l'appel : rien, sonnerie, en ligne ; interlocuteur) | défini (v1.2) |
+| `0x0B` | téléphone → carte | **CONTACT** (un contact favori) | défini (v1.2) |
+| `0x0C`–`0x3F` | téléphone → carte | libres (météo, guidage, musique…) | libre |
 | `0x40` | carte → téléphone | **FILE_ACK** (résultat d'un envoi de fichier, sur *Event*) | défini (v1.1) |
 | `0x41` | carte → téléphone | **WIFI_ACK** (réseau enregistré, sur *Event*) | défini (v1.1) |
-| `0x42`–`0x7F` | carte → téléphone | libres (messages d'*Event*) | libre |
+| `0x42` | carte → téléphone | **CALL_ACTION** (décrocher, refuser/raccrocher, appeler un favori, sur *Event*) | défini (v1.2) |
+| `0x43`–`0x7F` | carte → téléphone | libres (messages d'*Event*) | libre |
 | `0x80`–`0xFF` | — | expérimental, propre à un projet (non standardisé) | libre |
 
 Un type inconnu est **ignoré** sans erreur (et la connexion reste ouverte).
@@ -165,15 +169,57 @@ La carte l'enregistre et répond sur *Event* `41 01 00`. **Pas de chiffrement en
 
 Vecteur : réseau « Mais », mot de passe « secret » : `08 0b 04 4d 61 69 73 73 65 63 72 65 74`.
 
+## Téléphone (v1.2) : `0x09` NOTIFY, `0x0A` CALL, `0x0B` CONTACT, `0x42` CALL_ACTION
+
+Le son reste sur le téléphone (ou le casque appairé au téléphone) : la carte affiche et sert de télécommande.
+Champs « texte » en UTF-8, coupés proprement (jamais au milieu d'un caractère) à la taille indiquée.
+
+### NOTIFY — une notification
+
+| Offset | Taille | Type | Champ |
+|---|---|---|---|
+| 0 | 2 | uint16 | `id` (même valeur pour une notification mise à jour) |
+| 2 | 1 | uint8 | nature : `1` message, `2` autre appli, `3` appel manqué |
+| 3 | 1 + n | longueur + octets | appli (20 octets au plus) |
+| … | 1 + n | longueur + octets | expéditeur ou titre (32 au plus) |
+| … | 0 … 120 | octets | texte (jusqu'à la fin du message) |
+
+La carte garde les 10 dernières, affiche un bandeau 7 s et un compteur « non lues » dans la barre d'état.
+
+### CALL — état de l'appel
+
+| Offset | Taille | Type | Champ |
+|---|---|---|---|
+| 0 | 1 | uint8 | `0` aucun appel, `1` sonnerie, `2` en ligne (ou appel sortant) |
+| 1 | 0 … 32 | octets | nom ou numéro de l'interlocuteur (jusqu'à la fin ; vide = inconnu) |
+
+Renvoyé à chaque changement d'état, à la connexion d'une carte si un appel est en cours, et quand le nom devient connu.
+
+### CONTACT — contacts favoris
+
+| Offset | Taille | Type | Champ |
+|---|---|---|---|
+| 0 | 1 | uint8 | `index` (0 …) |
+| 1 | 1 | uint8 | `count` : taille de la liste (`0` : liste vide, rien d'autre) |
+| 2 | 1 + n | longueur + octets | nom (24 au plus) |
+| … | 1 … 20 | octets | numéro (jusqu'à la fin) |
+
+Comme PLACE : la liste n'est remplacée qu'à la réception du dernier élément. 8 favoris au plus, gardés par la carte.
+
+### CALL_ACTION — demande de la carte (*Event*)
+
+`42 02 <action> <index>` : action `1` décrocher, `2` refuser ou raccrocher, `3` appeler le favori n° `index`.
+Le téléphone exécute (permissions Android : `ANSWER_PHONE_CALLS`, `CALL_PHONE`) et renvoie un CALL quand l'état change.
+
 ## `Device Info` (lecture)
 
 | Offset | Taille | Champ |
 |---|---|---|
 | 0 | 1 | version majeure du protocole (`1`) |
-| 1 | 1 | version mineure (`1`) |
+| 1 | 1 | version mineure (`2`) |
 | 2 | 1 | type de carte : `0` inconnu, `1` CYD, `2` Lilygo T4 v1.3, `3` Waveshare C6 1.47″, `4` Open Nextion ONX2432G028, `255` autre |
 | 3 | 1 | `n` : nombre de types de message acceptés dans *Feed* |
-| 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX ; la CYD : `01 02 04 05 06 07` ; l'ONX2432G028 : `01 02 04 05 06 07 08`) |
+| 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX ; la CYD : `01 02 04 05 06 07 09 0a 0b` ; l'ONX2432G028 : `01 02 04 05 06 07 09 0a 0b 08`) |
 
 Le téléphone n'envoie à une carte que les types qu'elle déclare. Une version **majeure** différente de celle que connaît l'appli → l'appli ne se connecte pas et le dit.
 
@@ -201,5 +247,11 @@ PLACE 2ᵉ sur 3 « Boulot » : `04 10 01 03 f0 ec 1e 1d d0 ea 66 01 42 6f 75 6c
 
 FILE_BEGIN n° 7, trace de 10 000 octets, CRC `cbf43926` (celui de « 123456789 »), « Loire » :
 `05 0f 07 01 10 27 00 00 26 39 f4 cb 4c 6f 69 72 65` ; FILE_DATA n° 7 à la position 16, « abc » : `06 08 07 10 00 00 00 61 62 63` ; FILE_END : `07 01 07` ; FILE_ACK « CRC faux » : `40 02 07 02`.
+
+v1.2 — NOTIFY n° `0x1234`, message, « Messages », « Léa », « On se retrouve à 18h ? » :
+`09 28 34 12 01 08 4d 65 73 73 61 67 65 73 04 4c c3 a9 61 4f 6e 20 73 65 20 72 65 74 72 6f 75 76 65 20 c3 a0 20 31 38 68 20 3f` ;
+CALL sonnerie « Léa » : `0a 05 01 4c c3 a9 61` ; fin d'appel : `0a 01 00` ;
+CONTACT 1ᵉʳ sur 2 « Maman » +33612345678 : `0b 14 00 02 05 4d 61 6d 61 6e 2b 33 33 36 31 32 33 34 35 36 37 38` ; liste vide : `0b 02 00 00` ;
+CALL_ACTION « appeler le favori n° 1 » : `42 02 03 01`.
 
 Ces vecteurs sont repris tels quels dans le test C++ (`common/tools/ble_proto_test.cpp`) et dans le test Kotlin de l'appli.

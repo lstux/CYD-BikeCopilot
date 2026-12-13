@@ -48,6 +48,13 @@
         android:text="Wi-Fi du compteur"
         android:textAllCaps="false" />
 
+    <Button
+        android:id="@+id/phoneButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Téléphone : notifications, appels, favoris"
+        android:textAllCaps="false" />
+
     <TextView
         android:id="@+id/messageText"
         android:layout_width="match_parent"

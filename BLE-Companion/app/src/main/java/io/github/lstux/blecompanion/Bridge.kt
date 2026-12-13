@@ -33,6 +33,15 @@ sealed class Command {
 
     /** Donner un réseau Wi-Fi aux cartes connectées qui en ont besoin (mises à jour, transfert de fichiers). */
     data class SetWifi(val ssid: String, val password: String) : Command()
+
+    /** Notification du téléphone à afficher sur les cartes (NotifListener). */
+    data class Notify(val id: Int, val kind: Int, val app: String, val title: String, val text: String) : Command()
+
+    /** Nom de l'interlocuteur trouvé dans la notification d'appel (renvoyé avec l'état en cours). */
+    data class CallerName(val name: String) : Command()
+
+    /** Renvoyer la liste des contacts favoris (CONTACT) après un changement. */
+    data object SyncContacts : Command()
 }
 
 /**
@@ -54,4 +63,7 @@ object Bridge {
 
     /** Trace à envoyer à la prochaine carte qui se connecte (demandée alors qu'aucune n'était prête). */
     @Volatile var pendingRoute: String? = null
+
+    /** Nom de l'interlocuteur de l'appel en cours (notification du téléphone), vide si inconnu. */
+    @Volatile var callerName: String = ""
 }

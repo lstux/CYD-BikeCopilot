@@ -29,6 +29,19 @@ object BikeProto {
     const val MSG_FILE_DATA = 0x06
     const val MSG_FILE_END = 0x07
     const val MSG_WIFI = 0x08
+    const val MSG_NOTIFY = 0x09
+    const val MSG_CALL = 0x0A
+    const val MSG_CONTACT = 0x0B
+    const val EVT_CALL_ACTION = 0x42
+    const val NOTIF_MESSAGE = 1
+    const val NOTIF_OTHER = 2
+    const val NOTIF_MISSED_CALL = 3
+    const val CALL_IDLE = 0
+    const val CALL_RINGING = 1
+    const val CALL_ACTIVE = 2
+    const val ACT_ANSWER = 1
+    const val ACT_REJECT = 2 // refuser ou raccrocher
+    const val ACT_DIAL = 3
     const val EVT_FILE_ACK = 0x40
     const val EVT_WIFI_ACK = 0x41
     const val FILE_ROUTE = 1
@@ -182,5 +195,34 @@ object BikeProto {
         4 -> "fichier trop gros"
         5 -> "transfert interrompu"
         else -> "erreur $status"
+    }
+
+    // ------------------------------------------------------------ v1.2 : notifications, appels, favoris
+
+    private fun field(text: String, max: Int): ByteArray {
+        val b = nameBytes(text, max)
+        return byteArrayOf(b.size.toByte()) + b
+    }
+
+    /** NOTIFY : id, nature (NOTIF_*), appli (20 octets), expéditeur (32), texte (120). */
+    fun encodeNotify(id: Int, kind: Int, app: String, title: String, text: String): ByteArray {
+        val head = byteArrayOf((id and 0xFF).toByte(), ((id shr 8) and 0xFF).toByte(), kind.toByte())
+        return message(MSG_NOTIFY, head + field(app, 20) + field(title, 32) + nameBytes(text, 120))
+    }
+
+    /** CALL : état (CALL_*) et nom de l'interlocuteur (32 octets). */
+    fun encodeCall(state: Int, name: String): ByteArray = message(MSG_CALL, byteArrayOf(state.toByte()) + nameBytes(name, 32))
+
+    /** CONTACT : favori [index] sur [count] ; count = 0 : liste vide. */
+    fun encodeContact(index: Int, count: Int, name: String, number: String): ByteArray =
+        if (count == 0) message(MSG_CONTACT, byteArrayOf(0, 0))
+        else message(MSG_CONTACT, byteArrayOf(index.toByte(), count.toByte()) + field(name, 24) + nameBytes(number, 20))
+
+    /** Demande de la carte (Event) : action (ACT_*) et index du favori. */
+    class CallAction(val action: Int, val index: Int)
+
+    fun parseCallAction(v: ByteArray): CallAction? {
+        if (v.size < 4 || (v[0].toInt() and 0xFF) != EVT_CALL_ACTION || (v[1].toInt() and 0xFF) < 2) return null
+        return CallAction(v[2].toInt() and 0xFF, v[3].toInt() and 0xFF)
     }
 }

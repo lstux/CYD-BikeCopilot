@@ -53,6 +53,8 @@ struct Status {
   int bars = -1;      // >= 0 : nombre de barres imposé (position du téléphone : d'après la précision)
   char info[18] = "";  // non vide : remplace « N sat » (ex. « tél. 6 m », « attente tél. »)
   int batt = -1;      // >= 0 : charge de la batterie en %, affichée à gauche de l'heure
+  int unread = 0;     // notifications du téléphone non lues (pastille ; toucher la barre ouvre la liste)
+  bool inCall = false;  // appel en cours (écran d'appel masqué)
 };
 
 static void statusBar(const Surf &s, const Status &st, bool clear = true) {
@@ -66,7 +68,18 @@ static void statusBar(const Surf &s, const Status &st, bool clear = true) {
   char b[20];
   if (st.info[0]) snprintf(b, sizeof(b), "%s", st.info);
   else snprintf(b, sizeof(b), "%d sat", st.sats);
-  text(s, FONT_S11, 28, 15, b, col::SEC);
+  int iw = text(s, FONT_S11, 28, 15, b, col::SEC);
+  if (st.inCall) {  // appel en cours : pastille verte
+    roundRect(s, 28 + iw + 8, 4, 40, 13, 6.5f, col::OK);
+    text(withBg(s, col::OK), FONT_S9, 28 + iw + 28, 14, "APPEL", col::BG, AL_C);
+  } else if (st.unread > 0) {  // notifications non lues : pastille avec le nombre
+    char u[6];
+    snprintf(u, sizeof(u), "%d", st.unread);
+    int w = textWidth(FONT_S9, u) + 10;
+    if (w < 15) w = 15;
+    roundRect(s, 28 + iw + 8, 4, w, 13, 6.5f, col::ACCENT);
+    text(withBg(s, col::ACCENT), FONT_S9, 28 + iw + 8 + w / 2, 14, u, col::BG, AL_C);
+  }
   int cw = text(s, FONT_S13, 316, 16, st.clock, col::TXT, AL_R);
   if (st.batt >= 0) {  // batterie : pourcentage + petite pile, à gauche de l'heure (et du REC)
     char p[8];

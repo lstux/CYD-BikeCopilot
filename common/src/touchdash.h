@@ -202,6 +202,38 @@ static void setHome(double la, double lo) {
 }
 #include "histpage.h"
 #include "histtouch.h"
+// Orientation de l'écran. Certaines dalles ne suivent pas l'orientation standard de TFT_eSPI : la carte
+// donne alors la liste des valeurs du registre MADCTL à essayer (DISP_MADCTL_LIST dans config.h). Le bouton
+// « Changer » de la page Système passe à la suivante (image en miroir, tête en bas…) ; le choix est mémorisé.
+// L'étalonnage du tactile dépend de l'orientation : il est refait quand elle change.
+#ifdef DISP_MADCTL_LIST
+static const uint8_t DISP_ORIENTS[] = DISP_MADCTL_LIST;
+static const int DISP_N = sizeof(DISP_ORIENTS);
+#else
+static const int DISP_N = 1;
+#endif
+static int dispIdx = 0;
+static int dispOrient() {
+#ifdef DISP_MADCTL_LIST
+  return DISP_ORIENTS[dispIdx % DISP_N];
+#else
+  return 0x100 + TFT_ROTATION;  // orientation standard de TFT_eSPI
+#endif
+}
+static void dispApply() {
+#ifdef DISP_MADCTL_LIST
+  tft.writecommand(0x36);
+  tft.writedata((uint8_t)dispOrient());
+  Serial.printf("Écran : MADCTL 0x%02X (%d/%d)\n", dispOrient(), dispIdx + 1, DISP_N);
+#endif
+}
+static void dispSave() {
+  Preferences p;
+  p.begin("disp", false);
+  p.putInt("oi", dispIdx);
+  p.end();
+}
+
 #include "settingspage.h"
 #ifdef BOARD_HAS_OTA
 #include "syspage.h"
@@ -573,32 +605,6 @@ static bool waitPress(int &rx, int &ry) {
   return true;
 }
 
-// Orientation de l'écran. Certaines dalles demandent un registre MADCTL forcé (DISP_MADCTL dans config.h) ;
-// DISP_MADCTL_FLIP est la même image tournée de 180°, choisie dans la page Système (selon le montage) et
-// mémorisée. L'étalonnage du tactile dépend de l'orientation : il est refait quand elle change.
-static bool dispFlip = false;
-static int dispOrient() {
-#if defined(DISP_MADCTL) && defined(DISP_MADCTL_FLIP)
-  return dispFlip ? DISP_MADCTL_FLIP : DISP_MADCTL;
-#elif defined(DISP_MADCTL)
-  return DISP_MADCTL;
-#else
-  return TFT_ROTATION;
-#endif
-}
-static void dispApply() {
-#ifdef DISP_MADCTL
-  tft.writecommand(0x36);
-  tft.writedata(dispOrient());
-#endif
-}
-static void dispSave() {
-  Preferences p;
-  p.begin("disp", false);
-  p.putBool("flip", dispFlip);
-  p.end();
-}
-
 static void enterPage();
 
 static void touchCalibrate() {
@@ -709,8 +715,8 @@ static void handleTouch() {
   }
 #ifdef BOARD_HAS_OTA
   if (e == TE_TAP && page == 5) {
-    if (sys::tap(touch.x, touch.y) == sys::A_FLIP) {  // écran retourné de 180° : nouvel étalonnage
-      dispFlip = !dispFlip;
+    if (sys::tap(touch.x, touch.y) == sys::A_FLIP) {  // orientation suivante : nouvel étalonnage
+      dispIdx = (dispIdx + 1) % DISP_N;
       dispSave();
       dispApply();
       touchCalibrate();
@@ -911,7 +917,8 @@ void setup() {
   {
     Preferences p;
     p.begin("disp", true);
-    dispFlip = p.getBool("flip", false);
+    dispIdx = p.getInt("oi", 0);
+    if (dispIdx < 0 || dispIdx >= DISP_N) dispIdx = 0;
     calOrient = p.getInt("cal", -1);
     p.end();
   }

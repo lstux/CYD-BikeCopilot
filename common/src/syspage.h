@@ -93,8 +93,10 @@ static void drawMain() {
   text(s, FONT_S9, 12, GC_Y + 8, "ÉCRAN", col::SEC, AL_L, 1);
   card(s, 5, GC_Y + 11, 310, ROW_H, 11, col::CARD, col::BORDER);
   y = GC_Y + 11;
-  row(s, y, true, true, "Orientation", "selon le montage", col::SEC);
-  button(s, 307, y + ROW_H / 2, 70, "Retourner", false);
+  char ob[24];
+  snprintf(ob, sizeof(ob), "%d/%d  (0x%02X)", dispIdx + 1, DISP_N, dispOrient() & 0xFF);
+  row(s, y, true, true, "Orientation", ob, col::SEC);
+  button(s, 307, y + ROW_H / 2, 70, "Changer", false, DISP_N > 1);
   if (!msg[0] && fi.rolledBack[0]) {
     char b[48];
     snprintf(b, sizeof(b), "%s n'a pas démarré : version précédente", fi.rolledBack);
@@ -187,7 +189,7 @@ static int tap(int x, int y) {
     return A_NONE;
   }
   int r6 = GC_Y + 11;
-  if (y >= r6 && y < r6 + ROW_H && x >= 237) return A_FLIP;  // écran retourné de 180°
+  if (y >= r6 && y < r6 + ROW_H && x >= 237 && DISP_N > 1) return A_FLIP;  // orientation suivante
   int r3 = GA_Y + 11 + 2 * ROW_H, r5 = GB_Y + 11 + ROW_H;
   if (y >= r3 && y < r3 + ROW_H) {
     if (x >= 237) {

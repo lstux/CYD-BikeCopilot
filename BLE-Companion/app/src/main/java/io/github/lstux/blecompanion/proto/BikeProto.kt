@@ -35,6 +35,14 @@ object BikeProto {
     const val MSG_NAV = 0x0C
     const val MSG_NAV_ICON = 0x0D
     const val MSG_PHONE_STATUS = 0x0E
+    const val MSG_MEDIA = 0x0F
+    const val EVT_MEDIA_ACTION = 0x43
+    const val MEDIA_NONE = 0
+    const val MEDIA_PAUSED = 1
+    const val MEDIA_PLAYING = 2
+    const val MEDIA_PLAYPAUSE = 1
+    const val MEDIA_NEXT = 2
+    const val MEDIA_PREV = 3
     const val NAV_ICON = 32 // côté de la flèche de guidage, en points
     const val EVT_CALL_ACTION = 0x42
     const val NOTIF_MESSAGE = 1
@@ -252,4 +260,17 @@ object BikeProto {
     /** PHONE_STATUS : batterie (0…100, ou -1 inconnue), en charge. */
     fun encodePhoneStatus(battery: Int, charging: Boolean): ByteArray =
         message(MSG_PHONE_STATUS, byteArrayOf((if (battery in 0..100) battery else 255).toByte(), (if (charging) 1 else 0).toByte()))
+
+    // ------------------------------------------------------------ v1.4 : musique
+
+    /** MEDIA : état (MEDIA_*), appli (20 octets), titre (48), artiste (40, jusqu'à la fin) ; rien d'autre si MEDIA_NONE. */
+    fun encodeMedia(state: Int, app: String, title: String, artist: String): ByteArray =
+        if (state == MEDIA_NONE) message(MSG_MEDIA, byteArrayOf(0))
+        else message(MSG_MEDIA, byteArrayOf(state.toByte()) + field(app, 20) + field(title, 48) + nameBytes(artist, 40))
+
+    /** Demande de la carte (Event) : MEDIA_PLAYPAUSE, MEDIA_NEXT ou MEDIA_PREV ; null si ce n'en est pas une. */
+    fun parseMediaAction(v: ByteArray): Int? {
+        if (v.size < 3 || (v[0].toInt() and 0xFF) != EVT_MEDIA_ACTION || v[1].toInt() < 1) return null
+        return (v[2].toInt() and 0xFF).takeIf { it in 1..3 }
+    }
 }

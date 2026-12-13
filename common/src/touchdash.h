@@ -42,6 +42,7 @@
 #include "phone.h"
 #include "phoneui.h"
 #include "navui.h"
+#include "mediaui.h"
 
 #ifndef TFT_ROTATION
 #define TFT_ROTATION 1
@@ -117,7 +118,7 @@ static void startPhoneLinkIfNeeded() {
   // + notifications, appels, favoris (protocole v1.2)
   static const uint8_t accepted[] = {BLE_MSG_GPS_FIX, BLE_MSG_DEST, BLE_MSG_PLACE, BLE_MSG_FILE_BEGIN, BLE_MSG_FILE_DATA,
                                      BLE_MSG_FILE_END, BLE_MSG_NOTIFY, BLE_MSG_CALL, BLE_MSG_CONTACT,
-                                     BLE_MSG_NAV, BLE_MSG_NAV_ICON, BLE_MSG_PHONE_STATUS
+                                     BLE_MSG_NAV, BLE_MSG_NAV_ICON, BLE_MSG_PHONE_STATUS, BLE_MSG_MEDIA
 #ifdef BOARD_HAS_OTA
                                      , BLE_MSG_WIFI  // réseau Wi-Fi (cartes avec mise à jour / transfert)
 #endif
@@ -394,7 +395,7 @@ static void applyDestEntry(const pg_dest::Entry &e) {
 }
 
 // --- Téléphone (protocole v1.2) : bandeau de notification, écran d'appel, liste « Téléphone » ---------
-static bool bannerOpen = false, callOpen = false, phoneMenuOpen = false;
+static bool bannerOpen = false, callOpen = false, phoneMenuOpen = false, mediaOpen = false;
 static uint32_t bannerUntil = 0;
 static pg_dest::List phoneList;
 static int armedContact = -1;  // favori touché une fois : un second appui dans les 4 s appelle
@@ -406,14 +407,14 @@ static void sendCallAction(uint8_t action, uint8_t index = 0) {
 }
 
 static void showBanner(const phone::Notif &n) {
-  if (callOpen || destMenuOpen || phoneMenuOpen || modalReset || mapPopOpen) return;  // pastille seulement
+  if (callOpen || destMenuOpen || phoneMenuOpen || mediaOpen || modalReset || mapPopOpen) return;  // pastille seulement
   pg_phone::drawBanner(scr(), n);
   bannerOpen = true;
   bannerUntil = millis() + 7000;
 }
 
 static void openCallScreen() {
-  bannerOpen = phoneMenuOpen = destMenuOpen = false;
+  bannerOpen = phoneMenuOpen = destMenuOpen = mediaOpen = false;
   callOpen = true;
   pg_phone::drawCall(scr(), phone::callState, phone::callName, (millis() - phone::callSince) / 1000);
 }
@@ -423,6 +424,10 @@ static void buildPhoneList() {
   List &l = phoneList;
   l.n = 0;
   l.top = l.acc = 0;
+  l.add(K_SECTION, "MUSIQUE");
+  if (phone::media.state == BLE_MEDIA_NONE) l.add(K_MEDIA, "Musique", "rien en cours");
+  else l.add(K_MEDIA, phone::media.title[0] ? phone::media.title : "Musique",
+             phone::media.state == BLE_MEDIA_PLAYING ? "lecture" : "pause");
   l.add(K_SECTION, "FAVORIS · 2 APPUIS POUR APPELER");
   if (phone::contactN == 0) l.add(K_INFO, "Aucun favori (appli BLE-Companion)");
   for (int i = 0; i < phone::contactN; i++) {
@@ -443,8 +448,14 @@ static void buildPhoneList() {
   }
 }
 
+static void openMedia() {
+  bannerOpen = phoneMenuOpen = destMenuOpen = false;
+  mediaOpen = true;
+  pg_media::draw(scr(), phone::media);
+}
+
 static void openPhoneMenu() {
-  bannerOpen = destMenuOpen = false;
+  bannerOpen = destMenuOpen = mediaOpen = false;
   phone::unread = 0;
   armedContact = -1;
   buildPhoneList();
@@ -456,7 +467,9 @@ static void openPhoneMenu() {
 
 // À chaque tour : fin du bandeau, durée de l'appel, favori « armé » expiré
 // --- Guidage (v1.3) : la page Direction (1) devient la page de guidage tant que le téléphone guide ---
-static bool overlayOpen() { return modalReset || destMenuOpen || bannerOpen || callOpen || phoneMenuOpen || mapPopOpen; }
+static bool overlayOpen() {
+  return modalReset || destMenuOpen || bannerOpen || callOpen || phoneMenuOpen || mediaOpen || mapPopOpen;
+}
 
 static void navRedraw() {  // contenu seulement (le cadre est dessiné par enterPage)
   if (page != 1 || !phone::navActive || overlayOpen()) return;
@@ -511,6 +524,20 @@ static void phoneTick(uint32_t now) {
 
 // Toucher pendant un affichage « téléphone » ; true si l'évènement est consommé
 static bool phoneTouch(TouchEvent e, int x, int y) {
+  if (mediaOpen && !callOpen) {
+    if (e == TE_TAP) {
+      int h = pg_media::hit(x, y);
+      static const uint8_t act[] = {0, BLE_MEDIA_PREV, BLE_MEDIA_PLAYPAUSE, BLE_MEDIA_NEXT};
+      if (h >= 1 && h <= 3) {
+        uint8_t m[3];
+        bleLinkNotify(m, bleBuildMediaAction(m, act[h]));  // l'écran se redessine quand le téléphone répond (MEDIA)
+      } else if (h == 4) {
+        mediaOpen = false;
+        pageDirty = true;
+      }
+    }
+    return true;
+  }
   if (callOpen) {
     if (e == TE_TAP) {
       int h = pg_phone::callHit(x, y);
@@ -539,6 +566,8 @@ static bool phoneTouch(TouchEvent e, int x, int y) {
       if (r == -1) {
         phoneMenuOpen = false;
         pageDirty = true;
+      } else if (r >= 0 && phoneList.e[r].kind == pg_dest::K_MEDIA) {
+        openMedia();
       } else if (r >= 0 && phoneList.e[r].kind == pg_dest::K_CONTACT) {
         int i = phoneList.e[r].index;
         if (armedContact == i) {  // second appui : on appelle
@@ -644,6 +673,14 @@ static void handlePhoneMessages() {
           phone::iconId = id;
           navRedraw();
         }
+        break;
+      }
+      case BLE_MSG_MEDIA: {
+        BleMedia md;
+        if (!bleParseMedia(p, n, md)) break;
+        phone::media = md;
+        if (mediaOpen && !callOpen) pg_media::draw(scr(), md);
+        else if (phoneMenuOpen) openPhoneMenu();
         break;
       }
       case BLE_MSG_PHONE_STATUS: {
@@ -1230,6 +1267,7 @@ static void enterPage() {
   mapPopOpen = false;
   bannerOpen = false;
   phoneMenuOpen = false;
+  mediaOpen = false;
   tft.fillScreen(col::BG);
   frameForce = true;
   if (page == 0) {
@@ -1410,7 +1448,7 @@ void loop() {
     renderSlow();
   }
   // fenêtre ouverte (confirmation, liste, bandeau, appel) : on ne redessine pas dessous
-  if (modalReset || destMenuOpen || bannerOpen || callOpen || phoneMenuOpen) return;
+  if (modalReset || destMenuOpen || bannerOpen || callOpen || phoneMenuOpen || mediaOpen) return;
   if (now - lastFrame >= 40) {  // ~25 images/s
     lastFrame = now;
     renderFrame(now);

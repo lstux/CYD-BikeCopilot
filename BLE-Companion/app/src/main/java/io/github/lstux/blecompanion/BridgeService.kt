@@ -72,6 +72,7 @@ class BridgeService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var transferId = 0
     private var calls: PhoneCalls? = null
+    private var media: MediaWatch? = null
     @Volatile private var battery = -1 // batterie du téléphone (%), envoyée aux cartes (PHONE_STATUS)
     @Volatile private var charging = false
 
@@ -132,6 +133,8 @@ class BridgeService : Service() {
         calls = PhoneCalls(this) { st -> ready().forEach { it.sendCall(st) } }.also { it.start() }
         // Batterie : l'intention « collante » donne tout de suite l'état actuel, puis chaque changement
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        // Musique : possible seulement avec l'accès aux notifications (sinon nouvel essai depuis l'écran Téléphone)
+        media = MediaWatch(this) { m -> ready().forEach { it.sendMedia(m) } }.also { it.start() }
         publish()
         return START_NOT_STICKY
     }
@@ -140,6 +143,7 @@ class BridgeService : Service() {
         running = false
         scope.cancel()
         calls?.stop()
+        media?.stop()
         try {
             unregisterReceiver(batteryReceiver)
         } catch (_: Exception) {
@@ -259,6 +263,7 @@ class BridgeService : Service() {
             }
             is Command.SyncContacts -> { // favoris ou permissions changés dans l'écran « Téléphone »
                 calls?.start()
+                media?.start()
                 ready().forEach { it.sendContacts() }
             }
             is Command.SetWifi -> {
@@ -414,6 +419,7 @@ class BridgeService : Service() {
             calls?.state?.let { if (it != BikeProto.CALL_IDLE) sendCall(it) }
             sendPhoneStatus()
             Bridge.nav?.let { sendNav(it) }
+            media?.let { sendMedia(it.current) }
             Bridge.lastGoTo?.let { (p, t) ->
                 if (SystemClock.elapsedRealtime() - t < 3 * 60_000) sendDest(p)
             }
@@ -477,6 +483,10 @@ class BridgeService : Service() {
 
         fun sendNavStop() {
             if (info?.accepts(BikeProto.MSG_NAV) == true) enqueue(Op(BikeProto.encodeNavStop(), false, KIND_MSG))
+        }
+
+        fun sendMedia(m: ByteArray) {
+            if (info?.accepts(BikeProto.MSG_MEDIA) == true && m.size <= mtu - 3) enqueue(Op(m, false, KIND_MSG))
         }
 
         fun sendPhoneStatus() {
@@ -627,6 +637,14 @@ class BridgeService : Service() {
             onEvent(c.value ?: ByteArray(0))
 
         private fun onEvent(v: ByteArray) {
+            BikeProto.parseMediaAction(v)?.let { a ->
+                scope.launch {
+                    lastStatus = media?.act(a) ?: "musique non suivie"
+                    refreshDetail()
+                    publish()
+                }
+                return
+            }
             BikeProto.parseCallAction(v)?.let { a ->
                 scope.launch { // TelecomManager : depuis le fil principal
                     lastStatus = calls?.act(a.action, a.index) ?: "appels non suivis"

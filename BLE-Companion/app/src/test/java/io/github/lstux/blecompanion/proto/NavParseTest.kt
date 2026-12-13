@@ -49,4 +49,16 @@ class NavParseTest {
         assertArrayEquals(hex("0e 02 36 01"), BikeProto.encodePhoneStatus(54, true))
         assertArrayEquals(hex("0e 02 ff 00"), BikeProto.encodePhoneStatus(-1, false))
     }
+
+    @Test
+    fun musique() {
+        assertArrayEquals(
+            hex("0f 1d 02 07 53 70 6f 74 69 66 79 08 48 65 79 20 4a 75 64 65 54 68 65 20 42 65 61 74 6c 65 73"),
+            BikeProto.encodeMedia(BikeProto.MEDIA_PLAYING, "Spotify", "Hey Jude", "The Beatles"),
+        )
+        assertArrayEquals(hex("0f 01 00"), BikeProto.encodeMedia(BikeProto.MEDIA_NONE, "x", "y", "z"))
+        assertEquals(BikeProto.MEDIA_NEXT, BikeProto.parseMediaAction(hex("43 01 02")))
+        assertEquals(null, BikeProto.parseMediaAction(hex("43 01 07")))
+        assertEquals(null, BikeProto.parseMediaAction(hex("42 01 02")))
+    }
 }

@@ -9,7 +9,7 @@
 namespace pg_dest {
 using namespace gfx;
 
-enum Kind { K_AUTO, K_HOME, K_LASTTRIP, K_POINT, K_PLACE, K_ROUTE, K_SECTION, K_CONTACT, K_NOTIF, K_INFO };
+enum Kind { K_AUTO, K_HOME, K_LASTTRIP, K_POINT, K_PLACE, K_ROUTE, K_SECTION, K_CONTACT, K_NOTIF, K_INFO, K_MEDIA };
 
 struct Entry {
   int kind = K_AUTO;
@@ -53,7 +53,7 @@ static void drawRows(const Surf &s, const List &l) {
     uint16_t bg = x.active ? col::SURF2 : col::CARD;
     roundRect(s, 6, y + 2, 302, ROW - 4, 7, bg);
     Surf c = withBg(s, bg);
-    uint16_t dot = x.active ? col::ACCENT : (x.kind == K_CONTACT ? col::OK : col::DOT);
+    uint16_t dot = x.active ? col::ACCENT : (x.kind == K_CONTACT || x.kind == K_MEDIA ? col::OK : col::DOT);
     disc(s, 18, y + ROW / 2, 4.0f, dot);
     int tw = x.tag[0] ? textWidth(FONT_M9, x.tag) + 10 : 0;
     text(c, FONT_S13, 30, y + ROW / 2 + 5, x.label, x.enabled ? col::TXT : col::TER, AL_L);

@@ -83,6 +83,7 @@ class PhoneActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         render() // retour du réglage « accès aux notifications »
+        Bridge.commands.tryEmit(Command.SyncContacts) // le pont réessaie appels et musique si l'accès vient d'être donné
     }
 
     private fun say(t: String) {
@@ -160,6 +161,9 @@ class PhoneActivity : AppCompatActivity() {
         list.addView(row("Toutes les applis", "sinon : messages et appels manqués seulement", switch(Store.notifAll(this)) {
             Store.setNotifAll(this, it)
         }))
+
+        list.addView(note("Musique : avec cet accès, la carte affiche le morceau en cours et pilote le lecteur " +
+            "(lecture/pause, suivant, précédent)."))
 
         // --- guidage ---
         list.addView(section("GUIDAGE"))

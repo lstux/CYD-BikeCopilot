@@ -65,6 +65,10 @@ Bouton **Téléphone** de l'écran principal :
 - **Guidage Google Maps** (écran Téléphone, avec l'accès aux notifications) : la notification de navigation de Maps est lue (distance, rue ou consigne, arrivée) et sa flèche est réduite en image 32 × 32 noir et blanc pour la carte. Si rien n'arrive : désactiver les « Live Updates » de Maps dans les réglages de notifications de l'appli Maps.
 - **Batterie du téléphone** : envoyée à chaque connexion et à chaque changement.
 
+### Musique (protocole v1.4)
+
+Avec l'accès aux notifications, l'appli suit le lecteur actif du téléphone (sessions média d'Android : Spotify, YouTube Music, Deezer, podcasts…) : titre, artiste, lecture/pause sont envoyés aux cartes, qui peuvent mettre en pause, relancer, passer au morceau suivant ou précédent.
+
 ## Tester sans carte
 
 L'appli gratuite **nRF Connect for Mobile** (sur un second téléphone) sait jouer le rôle d'une carte : créer un serveur GATT avec le service `0a2b0001-ec15-422d-8e42-7dfd3f9bff50`, ses caractéristiques *Device Info* (valeur `01 00 02 01 01`) et *Feed* (écriture sans réponse), et l'annoncer. Les messages reçus dans *Feed* se lisent en hexadécimal et se comparent aux vecteurs de [`PROTOCOL.md`](../common/ble/PROTOCOL.md).

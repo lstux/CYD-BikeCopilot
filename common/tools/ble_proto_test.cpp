@@ -216,6 +216,21 @@ int main() {
     const uint8_t bad[] = {150, 0};
     CHECK(!bleParsePhoneStatus(bad, 2, st));
   }
+  // v1.4 : MEDIA, MEDIA_ACTION (vecteurs de PROTOCOL.md)
+  {
+    // lecture, « Spotify », « Hey Jude », « The Beatles »
+    const uint8_t md[] = {0x02, 0x07, 'S', 'p', 'o', 't', 'i', 'f', 'y', 0x08, 'H', 'e', 'y', ' ', 'J', 'u', 'd', 'e',
+                          'T', 'h', 'e', ' ', 'B', 'e', 'a', 't', 'l', 'e', 's'};
+    BleMedia m;
+    CHECK(bleParseMedia(md, sizeof md, m) && m.state == BLE_MEDIA_PLAYING && strcmp(m.app, "Spotify") == 0);
+    CHECK(strcmp(m.title, "Hey Jude") == 0 && strcmp(m.artist, "The Beatles") == 0);
+    const uint8_t none[] = {0x00};
+    CHECK(bleParseMedia(none, 1, m) && m.state == BLE_MEDIA_NONE);
+    const uint8_t bad[] = {0x05};
+    CHECK(!bleParseMedia(bad, 1, m));
+    uint8_t a[3];
+    CHECK(bleBuildMediaAction(a, BLE_MEDIA_NEXT) == 3 && a[0] == 0x43 && a[1] == 1 && a[2] == 2);
+  }
   printf(fails ? "%d échec(s)\n" : "OK\n", fails);
   return fails ? 1 : 0;
 }

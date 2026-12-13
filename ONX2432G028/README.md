@@ -123,3 +123,7 @@ Avec l'appli BLE-Companion (écran **Téléphone** : accès aux notifications, p
 
 - **Guidage Google Maps** : pendant une navigation sur le téléphone, la page Direction devient la page de **guidage** (grande flèche reçue du téléphone, distance du prochain virage, consigne, ligne d'arrivée). Depuis la page compteur, la carte y passe toute seule au début du guidage ; ailleurs, flèche et distance s'affichent dans la barre d'état. Le guidage s'arrête avec celui du téléphone ou si le téléphone se déconnecte.
 - **Batterie du téléphone** : petit téléphone + pourcentage dans la barre d'état (vert en charge).
+
+## Musique (protocole v1.4)
+
+Toucher la barre d'état → liste *Téléphone* → ligne **MUSIQUE** : titre, artiste et appli du lecteur du téléphone (Spotify, YouTube Music, podcasts…), boutons *précédent*, *lecture/pause*, *suivant*. Le son reste sur le téléphone ou le casque.

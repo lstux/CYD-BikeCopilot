@@ -105,6 +105,9 @@ static uint32_t navAt = 0;                // millis() du dernier NAV (le guidage
 
 static bool haveIcon() { return navActive && nav.iconId != 0 && nav.iconId == iconId; }
 
+// --- musique (v1.4) ---
+static BleMedia media;
+
 // --- état du téléphone ---
 static int battery = -1;  // %, -1 inconnu
 static bool charging = false;

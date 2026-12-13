@@ -15,8 +15,8 @@
 #define BLE_UUID_EVENT "0a2b0004-ec15-422d-8e42-7dfd3f9bff50"  // Notify : messages de la carte (FILE_ACK…)
 
 #define BLE_PROTO_MAJOR 1
-#define BLE_PROTO_MINOR 3  // 1.1 : DEST, PLACE, FILE_*, WIFI ; 1.2 : NOTIFY, CALL, CONTACT, CALL_ACTION ;
-                           // 1.3 : NAV, NAV_ICON, PHONE_STATUS
+#define BLE_PROTO_MINOR 4  // 1.1 : DEST, PLACE, FILE_*, WIFI ; 1.2 : NOTIFY, CALL, CONTACT, CALL_ACTION ;
+                           // 1.3 : NAV, NAV_ICON, PHONE_STATUS ; 1.4 : MEDIA, MEDIA_ACTION
 #define BLE_MIN_WRITE_LEN 22   // taille du plus gros message v1 (GPS_FIX) : la carte doit accepter au moins ça
 #define BLE_FIX_TIMEOUT_MS 5000  // sans message depuis ce délai, la Fix n'est plus valide
 
@@ -35,9 +35,11 @@ enum BleMsgType : uint8_t {
   BLE_MSG_NAV = 0x0C,         // guidage (Google Maps…) : état, icône, distance, consigne, arrivée
   BLE_MSG_NAV_ICON = 0x0D,    // flèche du guidage : 32 x 32 points, 1 bit par point
   BLE_MSG_PHONE_STATUS = 0x0E,  // état du téléphone : batterie, en charge
+  BLE_MSG_MEDIA = 0x0F,       // musique : état (rien, pause, lecture), appli, titre, artiste
   BLE_EVT_FILE_ACK = 0x40,    // carte -> téléphone (Event) : numéro, résultat (BleFileStatus)
   BLE_EVT_WIFI_ACK = 0x41,    // carte -> téléphone (Event) : 0 = réseau enregistré
   BLE_EVT_CALL_ACTION = 0x42, // carte -> téléphone (Event) : décrocher, refuser / raccrocher, appeler un favori
+  BLE_EVT_MEDIA_ACTION = 0x43,  // carte -> téléphone (Event) : lecture/pause, suivant, précédent
 };
 
 enum BleFileKind : uint8_t { BLE_FILE_ROUTE = 1 };  // trace GPX à suivre, rangée dans /routes/
@@ -469,5 +471,38 @@ inline bool bleParsePhoneStatus(const uint8_t* p, size_t len, BlePhoneStatus& s)
   s.battery = p[0];
   s.charging = p[1] & 1;
   return true;
+}
+
+// --- v1.4 : musique -----------------------------------------------------------------------------------------
+
+enum BleMediaState : uint8_t { BLE_MEDIA_NONE = 0, BLE_MEDIA_PAUSED = 1, BLE_MEDIA_PLAYING = 2 };
+enum BleMediaAction : uint8_t { BLE_MEDIA_PLAYPAUSE = 1, BLE_MEDIA_NEXT = 2, BLE_MEDIA_PREV = 3 };
+
+// MEDIA : état, appli (longueur + octets, 20 au plus), titre (longueur + octets, 48 au plus), artiste (jusqu'à la fin, 40)
+struct BleMedia {
+  uint8_t state = BLE_MEDIA_NONE;
+  char app[21] = "";
+  char title[49] = "";
+  char artist[41] = "";
+};
+
+inline bool bleParseMedia(const uint8_t* p, size_t len, BleMedia& m) {
+  if (len < 1 || p[0] > BLE_MEDIA_PLAYING) return false;
+  m = BleMedia();
+  m.state = p[0];
+  if (m.state == BLE_MEDIA_NONE) return true;
+  size_t pos = 1;
+  if (!bleTakeField(p, len, pos, m.app, sizeof(m.app))) return false;
+  if (!bleTakeField(p, len, pos, m.title, sizeof(m.title))) return false;
+  bleCopyName(m.artist, sizeof(m.artist), p + pos, len - pos);
+  return true;
+}
+
+// MEDIA_ACTION (Event) : 3 octets prêts à notifier
+inline size_t bleBuildMediaAction(uint8_t* out, uint8_t action) {
+  out[0] = BLE_EVT_MEDIA_ACTION;
+  out[1] = 1;
+  out[2] = action;
+  return 3;
 }
 

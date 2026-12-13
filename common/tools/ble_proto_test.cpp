@@ -231,6 +231,19 @@ int main() {
     uint8_t a[3];
     CHECK(bleBuildMediaAction(a, BLE_MEDIA_NEXT) == 3 && a[0] == 0x43 && a[1] == 1 && a[2] == 2);
   }
+  // v1.5 : WEATHER, WEATHER_REQ (vecteurs de PROTOCOL.md)
+  {
+    // ici, -2,5 °C, code 61 (pluie), vent 18 km/h, rafales 32, venant de 225°, pluie 80 %, dans 1 h
+    const uint8_t wxm[] = {0x00, 0xe7, 0xff, 61, 18, 32, 0xe1, 0x00, 80, 1, 0};
+    BleWeather w;
+    CHECK(bleParseWeather(wxm, sizeof wxm, w) && w.where == BLE_WX_HERE && fabsf(w.tempC + 2.5f) < 0.01f);
+    CHECK(w.code == 61 && w.windKmh == 18 && w.gustKmh == 32 && w.windFrom == 225 && w.rainProb == 80 && w.rainInH == 1);
+    CHECK(strcmp(bleWeatherLabel(w.code), "pluie") == 0);
+    CHECK(!bleParseWeather(wxm, 10, w));
+    uint8_t r[10];
+    CHECK(bleBuildWeatherReq(r, 48.8566, 2.3522) == 10 && r[0] == 0x44 && r[1] == 8);
+    CHECK(r[2] == 0xf0 && r[3] == 0xec && r[4] == 0x1e && r[5] == 0x1d && r[6] == 0xd0 && r[7] == 0xea && r[8] == 0x66 && r[9] == 0x01);
+  }
   printf(fails ? "%d échec(s)\n" : "OK\n", fails);
   return fails ? 1 : 0;
 }

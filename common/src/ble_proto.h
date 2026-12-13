@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <math.h>
 
 #include "fix.h"
 
@@ -15,8 +16,9 @@
 #define BLE_UUID_EVENT "0a2b0004-ec15-422d-8e42-7dfd3f9bff50"  // Notify : messages de la carte (FILE_ACK…)
 
 #define BLE_PROTO_MAJOR 1
-#define BLE_PROTO_MINOR 4  // 1.1 : DEST, PLACE, FILE_*, WIFI ; 1.2 : NOTIFY, CALL, CONTACT, CALL_ACTION ;
-                           // 1.3 : NAV, NAV_ICON, PHONE_STATUS ; 1.4 : MEDIA, MEDIA_ACTION
+#define BLE_PROTO_MINOR 5  // 1.1 : DEST, PLACE, FILE_*, WIFI ; 1.2 : NOTIFY, CALL, CONTACT, CALL_ACTION ;
+                           // 1.3 : NAV, NAV_ICON, PHONE_STATUS ; 1.4 : MEDIA, MEDIA_ACTION ;
+                           // 1.5 : WEATHER, WEATHER_REQ
 #define BLE_MIN_WRITE_LEN 22   // taille du plus gros message v1 (GPS_FIX) : la carte doit accepter au moins ça
 #define BLE_FIX_TIMEOUT_MS 5000  // sans message depuis ce délai, la Fix n'est plus valide
 
@@ -36,10 +38,12 @@ enum BleMsgType : uint8_t {
   BLE_MSG_NAV_ICON = 0x0D,    // flèche du guidage : 32 x 32 points, 1 bit par point
   BLE_MSG_PHONE_STATUS = 0x0E,  // état du téléphone : batterie, en charge
   BLE_MSG_MEDIA = 0x0F,       // musique : état (rien, pause, lecture), appli, titre, artiste
+  BLE_MSG_WEATHER = 0x10,     // météo (ici ou à destination) : température, ciel, vent, pluie à venir
   BLE_EVT_FILE_ACK = 0x40,    // carte -> téléphone (Event) : numéro, résultat (BleFileStatus)
   BLE_EVT_WIFI_ACK = 0x41,    // carte -> téléphone (Event) : 0 = réseau enregistré
   BLE_EVT_CALL_ACTION = 0x42, // carte -> téléphone (Event) : décrocher, refuser / raccrocher, appeler un favori
   BLE_EVT_MEDIA_ACTION = 0x43,  // carte -> téléphone (Event) : lecture/pause, suivant, précédent
+  BLE_EVT_WEATHER_REQ = 0x44,   // carte -> téléphone (Event) : météo demandée en un point (la destination)
 };
 
 enum BleFileKind : uint8_t { BLE_FILE_ROUTE = 1 };  // trace GPX à suivre, rangée dans /routes/
@@ -504,5 +508,62 @@ inline size_t bleBuildMediaAction(uint8_t* out, uint8_t action) {
   out[1] = 1;
   out[2] = action;
   return 3;
+}
+
+// --- v1.5 : météo -------------------------------------------------------------------------------------------
+
+enum BleWeatherWhere : uint8_t { BLE_WX_HERE = 0, BLE_WX_DEST = 1 };
+
+// WEATHER (11 octets) : lieu (0 ici, 1 destination), température (int16, 0,1 °C), code météo OMM (uint8),
+// vent moyen (km/h), rafales (km/h), direction d'où vient le vent (uint16, °), probabilité de pluie max sur 3 h (%,
+// 255 inconnue), pluie dans (heures : 0 maintenant, 1… ; 255 pas de pluie dans les 6 h).
+struct BleWeather {
+  uint8_t where = BLE_WX_HERE;
+  float tempC = 0;
+  uint8_t code = 0;
+  uint8_t windKmh = 0, gustKmh = 0;
+  uint16_t windFrom = 0;
+  uint8_t rainProb = 255, rainInH = 255;
+};
+
+inline bool bleParseWeather(const uint8_t* p, size_t len, BleWeather& w) {
+  if (len < 11 || p[0] > BLE_WX_DEST) return false;
+  w.where = p[0];
+  w.tempC = (int16_t)bleU16(p + 1) / 10.0f;
+  w.code = p[3];
+  w.windKmh = p[4];
+  w.gustKmh = p[5];
+  w.windFrom = bleU16(p + 6) % 360;
+  w.rainProb = p[8];
+  w.rainInH = p[9];
+  // p[10] : réservé (0)
+  return true;
+}
+
+// WEATHER_REQ (Event) : latitude, longitude (int32, 1e-7 °) ; 10 octets prêts à notifier
+inline size_t bleBuildWeatherReq(uint8_t* out, double lat, double lon) {
+  int32_t a = (int32_t)lround(lat * 1e7), b = (int32_t)lround(lon * 1e7);
+  out[0] = BLE_EVT_WEATHER_REQ;
+  out[1] = 8;
+  for (int i = 0; i < 4; i++) {
+    out[2 + i] = (uint8_t)(a >> (8 * i));
+    out[6 + i] = (uint8_t)(b >> (8 * i));
+  }
+  return 10;
+}
+
+// Libellé court (français) d'un code météo OMM
+inline const char* bleWeatherLabel(uint8_t c) {
+  if (c == 0) return "clair";
+  if (c <= 2) return "éclaircies";
+  if (c == 3) return "couvert";
+  if (c == 45 || c == 48) return "brouillard";
+  if (c >= 51 && c <= 57) return "bruine";
+  if (c >= 61 && c <= 67) return "pluie";
+  if (c >= 71 && c <= 77) return "neige";
+  if (c >= 80 && c <= 82) return "averses";
+  if (c == 85 || c == 86) return "averses neige";
+  if (c >= 95) return "orage";
+  return "?";
 }
 

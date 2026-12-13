@@ -36,6 +36,10 @@ object BikeProto {
     const val MSG_NAV_ICON = 0x0D
     const val MSG_PHONE_STATUS = 0x0E
     const val MSG_MEDIA = 0x0F
+    const val MSG_WEATHER = 0x10
+    const val EVT_WEATHER_REQ = 0x44
+    const val WX_HERE = 0
+    const val WX_DEST = 1
     const val EVT_MEDIA_ACTION = 0x43
     const val MEDIA_NONE = 0
     const val MEDIA_PAUSED = 1
@@ -272,5 +276,43 @@ object BikeProto {
     fun parseMediaAction(v: ByteArray): Int? {
         if (v.size < 3 || (v[0].toInt() and 0xFF) != EVT_MEDIA_ACTION || v[1].toInt() < 1) return null
         return (v[2].toInt() and 0xFF).takeIf { it in 1..3 }
+    }
+
+    // ------------------------------------------------------------ v1.5 : météo
+
+    /** Météo résumée pour la carte (voir WeatherCalc). */
+    data class Weather(
+        val tempC: Double,
+        val code: Int,
+        val windKmh: Double,
+        val gustKmh: Double,
+        val windFromDeg: Double,
+        val rainProb: Int?, // % max sur 3 h, null inconnue
+        val rainInH: Int?, // heures avant la pluie (0 : maintenant), null : pas de pluie dans les 6 h
+    )
+
+    /** WEATHER (11 octets) : lieu (WX_*), température (0,1 °C), code OMM, vent, rafales, direction, pluie (%), pluie dans (h). */
+    fun encodeWeather(where: Int, w: Weather): ByteArray {
+        fun u8(v: Double) = v.roundToLong().coerceIn(0, 254).toInt().toByte()
+        val t = (w.tempC * 10).roundToLong().coerceIn(-32768, 32767).toInt()
+        val dir = (((w.windFromDeg.roundToLong() % 360) + 360) % 360).toInt()
+        return message(
+            MSG_WEATHER,
+            byteArrayOf(
+                where.toByte(), (t and 0xFF).toByte(), ((t shr 8) and 0xFF).toByte(), w.code.coerceIn(0, 255).toByte(),
+                u8(w.windKmh), u8(w.gustKmh), (dir and 0xFF).toByte(), (dir shr 8).toByte(),
+                (w.rainProb?.coerceIn(0, 100) ?: 255).toByte(), (w.rainInH?.coerceIn(0, 254) ?: 255).toByte(), 0,
+            ),
+        )
+    }
+
+    /** Demande de la carte (Event) : météo au point (latitude, longitude) ; null si ce n'en est pas une. */
+    fun parseWeatherReq(v: ByteArray): Pair<Double, Double>? {
+        if (v.size < 10 || (v[0].toInt() and 0xFF) != EVT_WEATHER_REQ || (v[1].toInt() and 0xFF) < 8) return null
+        val b = java.nio.ByteBuffer.wrap(v, 2, 8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val lat = b.int / 1e7
+        val lon = b.int / 1e7
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+        return lat to lon
     }
 }

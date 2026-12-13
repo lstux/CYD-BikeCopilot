@@ -138,6 +138,10 @@ object Store {
     fun notifEnabled(ctx: Context) = prefs(ctx).getBoolean("notif", true)
     fun setNotifEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("notif", on).apply()
 
+    /** Météo (Open-Meteo) vers les cartes. */
+    fun weatherEnabled(ctx: Context) = prefs(ctx).getBoolean("weather", true)
+    fun setWeatherEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("weather", on).apply()
+
     /** Guidage de Google Maps vers les cartes. */
     fun navEnabled(ctx: Context) = prefs(ctx).getBoolean("nav", true)
     fun setNavEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("nav", on).apply()

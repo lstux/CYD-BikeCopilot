@@ -108,6 +108,11 @@ static bool haveIcon() { return navActive && nav.iconId != 0 && nav.iconId == ic
 // --- musique (v1.4) ---
 static BleMedia media;
 
+// --- météo (v1.5) : ici et à destination ---
+static BleWeather wx[2];
+static uint32_t wxAt[2] = {0, 0};  // millis() de réception, 0 = jamais
+static bool wxFresh(int i, uint32_t now) { return wxAt[i] && now - wxAt[i] < 90UL * 60 * 1000; }
+
 // --- état du téléphone ---
 static int battery = -1;  // %, -1 inconnu
 static bool charging = false;

@@ -1,4 +1,4 @@
-# Protocole BLE BikeCopilot — version 1.4
+# Protocole BLE BikeCopilot — version 1.5
 
 Standard commun entre l'appli Android [BLE-Companion](../../BLE-Companion/README.md) et les cartes (T4, Waveshare C6, CYD…).
 Les cartes ne font que **s'annoncer et recevoir** ; le téléphone est le *central* : il scanne, se connecte, et écrit.
@@ -63,12 +63,14 @@ Le nom GAP de la carte (affiché dans l'appli) est libre, par exemple `BikeCopil
 | `0x0D` | téléphone → carte | **NAV_ICON** (flèche du guidage, 32 × 32 points) | défini (v1.3) |
 | `0x0E` | téléphone → carte | **PHONE_STATUS** (batterie du téléphone) | défini (v1.3) |
 | `0x0F` | téléphone → carte | **MEDIA** (musique : état, appli, titre, artiste) | défini (v1.4) |
-| `0x10`–`0x3F` | téléphone → carte | libres (météo…) | libre |
+| `0x10` | téléphone → carte | **WEATHER** (météo ici ou à destination) | défini (v1.5) |
+| `0x11`–`0x3F` | téléphone → carte | libres | libre |
 | `0x40` | carte → téléphone | **FILE_ACK** (résultat d'un envoi de fichier, sur *Event*) | défini (v1.1) |
 | `0x41` | carte → téléphone | **WIFI_ACK** (réseau enregistré, sur *Event*) | défini (v1.1) |
 | `0x42` | carte → téléphone | **CALL_ACTION** (décrocher, refuser/raccrocher, appeler un favori, sur *Event*) | défini (v1.2) |
 | `0x43` | carte → téléphone | **MEDIA_ACTION** (lecture/pause, suivant, précédent, sur *Event*) | défini (v1.4) |
-| `0x44`–`0x7F` | carte → téléphone | libres (messages d'*Event*) | libre |
+| `0x44` | carte → téléphone | **WEATHER_REQ** (météo demandée en un point, sur *Event*) | défini (v1.5) |
+| `0x45`–`0x7F` | carte → téléphone | libres (messages d'*Event*) | libre |
 | `0x80`–`0xFF` | — | expérimental, propre à un projet (non standardisé) | libre |
 
 Un type inconnu est **ignoré** sans erreur (et la connexion reste ouverte).
@@ -253,15 +255,36 @@ changement (morceau, lecture/pause). Le téléphone suit le lecteur actif (sessi
 MEDIA_ACTION (*Event*) : `43 01 <action>` : `1` lecture/pause, `2` suivant, `3` précédent. Le téléphone répond par
 un MEDIA quand l'état change.
 
+## Météo (v1.5) : `0x10` WEATHER, `0x44` WEATHER_REQ
+
+Le téléphone interroge Open-Meteo (conditions actuelles, pluie des 6 heures à venir) et résume pour la carte.
+
+| Offset | Taille | Type | Champ |
+|---|---|---|---|
+| 0 | 1 | uint8 | lieu : `0` ici (position du téléphone), `1` destination (réponse à WEATHER_REQ) |
+| 1 | 2 | int16 | température, 0,1 °C |
+| 3 | 1 | uint8 | code météo OMM (0 clair … 61 pluie … 95 orage) |
+| 4 | 1 | uint8 | vent moyen à 10 m, km/h |
+| 5 | 1 | uint8 | rafales, km/h |
+| 6 | 2 | uint16 | direction d'où vient le vent, ° (0 = du nord) |
+| 8 | 1 | uint8 | probabilité de pluie maximale sur 3 h, % (`255` inconnue) |
+| 9 | 1 | uint8 | heures avant la pluie (`0` il pleut, `255` pas de pluie dans les 6 h) |
+| 10 | 1 | uint8 | réservé (`0`) |
+
+« Ici » est envoyé à la connexion (si récent) puis toutes les 15 min environ. La carte juge une météo périmée après 90 min.
+
+WEATHER_REQ (*Event*) : `44 08 <lat int32 1e-7°> <lon int32 1e-7°>` ; la carte le demande quand sa destination change
+(plus de 1 km) et toutes les 20 min ; le téléphone répond par un WEATHER lieu `1`.
+
 ## `Device Info` (lecture)
 
 | Offset | Taille | Champ |
 |---|---|---|
 | 0 | 1 | version majeure du protocole (`1`) |
-| 1 | 1 | version mineure (`4`) |
+| 1 | 1 | version mineure (`5`) |
 | 2 | 1 | type de carte : `0` inconnu, `1` CYD, `2` Lilygo T4 v1.3, `3` Waveshare C6 1.47″, `4` Open Nextion ONX2432G028, `255` autre |
 | 3 | 1 | `n` : nombre de types de message acceptés dans *Feed* |
-| 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX ; la CYD : `01 02 04 05 06 07 09 0a 0b 0c 0d 0e 0f` ; l'ONX2432G028 : la même liste suivie de `08`) |
+| 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX ; la CYD : `01 02 04 05 06 07 09 0a 0b 0c 0d 0e 0f 10` ; l'ONX2432G028 : la même liste suivie de `08`) |
 
 Le téléphone n'envoie à une carte que les types qu'elle déclare. Une version **majeure** différente de celle que connaît l'appli → l'appli ne se connecte pas et le dit.
 
@@ -304,5 +327,8 @@ PHONE_STATUS 54 %, en charge : `0e 02 36 01`.
 v1.4 — MEDIA lecture, « Spotify », « Hey Jude », « The Beatles » :
 `0f 1d 02 07 53 70 6f 74 69 66 79 08 48 65 79 20 4a 75 64 65 54 68 65 20 42 65 61 74 6c 65 73` ; rien : `0f 01 00` ;
 MEDIA_ACTION « suivant » : `43 01 02`.
+
+v1.5 — WEATHER ici, −2,5 °C, code 61, vent 18 km/h, rafales 32, du 225°, pluie 80 % dans 1 h :
+`10 0b 00 e7 ff 3d 12 20 e1 00 50 01 00` ; WEATHER_REQ (même position que GPS_FIX) : `44 08 f0 ec 1e 1d d0 ea 66 01`.
 
 Ces vecteurs sont repris tels quels dans le test C++ (`common/tools/ble_proto_test.cpp`) et dans le test Kotlin de l'appli.

@@ -69,6 +69,10 @@ Bouton **Téléphone** de l'écran principal :
 
 Avec l'accès aux notifications, l'appli suit le lecteur actif du téléphone (sessions média d'Android : Spotify, YouTube Music, Deezer, podcasts…) : titre, artiste, lecture/pause sont envoyés aux cartes, qui peuvent mettre en pause, relancer, passer au morceau suivant ou précédent.
 
+### Météo (protocole v1.5)
+
+L'appli interroge [Open-Meteo](https://open-meteo.com/) (gratuit, sans clé) pour la position du téléphone toutes les 15 minutes environ, et pour la destination quand une carte la demande ; elle envoie un résumé (température, ciel, vent, rafales, pluie des prochaines heures). Interrupteur dans l'écran Téléphone.
+
 ## Tester sans carte
 
 L'appli gratuite **nRF Connect for Mobile** (sur un second téléphone) sait jouer le rôle d'une carte : créer un serveur GATT avec le service `0a2b0001-ec15-422d-8e42-7dfd3f9bff50`, ses caractéristiques *Device Info* (valeur `01 00 02 01 01`) et *Feed* (écriture sans réponse), et l'annoncer. Les messages reçus dans *Feed* se lisent en hexadécimal et se comparent aux vecteurs de [`PROTOCOL.md`](../common/ble/PROTOCOL.md).

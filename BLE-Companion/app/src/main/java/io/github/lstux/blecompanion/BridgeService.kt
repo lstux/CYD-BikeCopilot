@@ -73,6 +73,12 @@ class BridgeService : Service() {
     private var transferId = 0
     private var calls: PhoneCalls? = null
     private var media: MediaWatch? = null
+
+    // Météo : ici (position du téléphone, toutes les 15 min) et à destination (demandée par une carte)
+    @Volatile private var lastLoc: Location? = null
+    @Volatile private var wxHere: ByteArray? = null
+    private var wxHereAt = 0L
+    private var wxBusy = false
     @Volatile private var battery = -1 // batterie du téléphone (%), envoyée aux cartes (PHONE_STATUS)
     @Volatile private var charging = false
 
@@ -197,6 +203,11 @@ class BridgeService : Service() {
     }
 
     private fun onLocation(l: Location) {
+        lastLoc = l
+        val now = SystemClock.elapsedRealtime()
+        if (!wxBusy && Store.weatherEnabled(this) && (wxHere == null || now - wxHereAt > 15 * 60_000) && ready().isNotEmpty()) {
+            refreshWeatherHere(l)
+        }
         // Position périmée (plus de 5 s) : on se tait, la carte invalidera sa Fix d'elle-même.
         val ageMs = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
         if (ageMs > 5000) return
@@ -225,6 +236,21 @@ class BridgeService : Service() {
             l.latitude, l.longitude, if (l.hasSpeed()) l.speed * 3.6 else 0.0, if (l.hasAccuracy()) l.accuracy else 0f,
         )
         publish()
+    }
+
+    // ---------------------------------------------------------------- météo
+
+    private fun refreshWeatherHere(l: Location) {
+        wxBusy = true
+        scope.launch {
+            val w = WeatherClient.fetch(l.latitude, l.longitude)
+            wxBusy = false
+            wxHereAt = SystemClock.elapsedRealtime() // même en cas d'échec : nouvel essai dans 15 min
+            if (w == null) return@launch
+            val m = BikeProto.encodeWeather(BikeProto.WX_HERE, w)
+            wxHere = m
+            ready().forEach { it.sendWeather(m) }
+        }
     }
 
     // ---------------------------------------------------------------- ordres des écrans
@@ -420,6 +446,9 @@ class BridgeService : Service() {
             sendPhoneStatus()
             Bridge.nav?.let { sendNav(it) }
             media?.let { sendMedia(it.current) }
+            val wx = wxHere
+            if (wx != null && SystemClock.elapsedRealtime() - wxHereAt < 60 * 60_000) sendWeather(wx)
+            else lastLoc?.let { if (!wxBusy && Store.weatherEnabled(this@BridgeService)) refreshWeatherHere(it) }
             Bridge.lastGoTo?.let { (p, t) ->
                 if (SystemClock.elapsedRealtime() - t < 3 * 60_000) sendDest(p)
             }
@@ -487,6 +516,10 @@ class BridgeService : Service() {
 
         fun sendMedia(m: ByteArray) {
             if (info?.accepts(BikeProto.MSG_MEDIA) == true && m.size <= mtu - 3) enqueue(Op(m, false, KIND_MSG))
+        }
+
+        fun sendWeather(m: ByteArray) {
+            if (info?.accepts(BikeProto.MSG_WEATHER) == true) enqueue(Op(m, false, KIND_MSG))
         }
 
         fun sendPhoneStatus() {
@@ -637,6 +670,17 @@ class BridgeService : Service() {
             onEvent(c.value ?: ByteArray(0))
 
         private fun onEvent(v: ByteArray) {
+            BikeProto.parseWeatherReq(v)?.let { (lat, lon) ->
+                if (!Store.weatherEnabled(this@BridgeService)) return
+                scope.launch {
+                    val w = WeatherClient.fetch(lat, lon) ?: return@launch
+                    sendWeather(BikeProto.encodeWeather(BikeProto.WX_DEST, w))
+                    lastStatus = "météo à destination envoyée"
+                    refreshDetail()
+                    publish()
+                }
+                return
+            }
             BikeProto.parseMediaAction(v)?.let { a ->
                 scope.launch {
                     lastStatus = media?.act(a) ?: "musique non suivie"

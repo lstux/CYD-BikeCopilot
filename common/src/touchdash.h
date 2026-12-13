@@ -118,7 +118,8 @@ static void startPhoneLinkIfNeeded() {
   // + notifications, appels, favoris (protocole v1.2)
   static const uint8_t accepted[] = {BLE_MSG_GPS_FIX, BLE_MSG_DEST, BLE_MSG_PLACE, BLE_MSG_FILE_BEGIN, BLE_MSG_FILE_DATA,
                                      BLE_MSG_FILE_END, BLE_MSG_NOTIFY, BLE_MSG_CALL, BLE_MSG_CONTACT,
-                                     BLE_MSG_NAV, BLE_MSG_NAV_ICON, BLE_MSG_PHONE_STATUS, BLE_MSG_MEDIA
+                                     BLE_MSG_NAV, BLE_MSG_NAV_ICON, BLE_MSG_PHONE_STATUS, BLE_MSG_MEDIA,
+                                     BLE_MSG_WEATHER
 #ifdef BOARD_HAS_OTA
                                      , BLE_MSG_WIFI  // réseau Wi-Fi (cartes avec mise à jour / transfert)
 #endif
@@ -493,6 +494,29 @@ static void navSet(const BleNav &n) {
   }
 }
 
+// Météo à destination : demandée au téléphone quand la destination change (plus de 1 km) ou toutes les 20 min
+static void weatherTick(uint32_t now) {
+  static uint32_t connectedAt = 0, lastReq = 0;
+  static double reqLat = 0, reqLon = 0;
+  BleLinkInfo bi;
+  bleLinkGetInfo(bi);
+  if (!bi.connected) {
+    connectedAt = 0;
+    lastReq = 0;
+    return;
+  }
+  if (!connectedAt) connectedAt = now | 1;
+  if (now - connectedAt < 6000 || !destValid) return;  // laisser le téléphone s'abonner aux réponses
+  bool moved = !lastReq || distanceM(reqLat, reqLon, destLat, destLon) > 1000;
+  if (!moved && now - lastReq < 20UL * 60 * 1000) return;
+  uint8_t m[10];
+  bleLinkNotify(m, bleBuildWeatherReq(m, destLat, destLon));
+  if (moved) phone::wxAt[BLE_WX_DEST] = 0;  // l'ancienne météo de destination ne vaut plus
+  lastReq = now | 1;
+  reqLat = destLat;
+  reqLon = destLon;
+}
+
 static void phoneTick(uint32_t now) {
   if (phone::navActive) {  // téléphone perdu : plus de guidage
     BleLinkInfo bi;
@@ -681,6 +705,15 @@ static void handlePhoneMessages() {
         phone::media = md;
         if (mediaOpen && !callOpen) pg_media::draw(scr(), md);
         else if (phoneMenuOpen) openPhoneMenu();
+        break;
+      }
+      case BLE_MSG_WEATHER: {
+        BleWeather w;
+        if (!bleParseWeather(p, n, w)) break;
+        phone::wx[w.where] = w;
+        phone::wxAt[w.where] = millis() | 1;
+        Serial.printf("[ble] météo %s : %.1f °C, code %u, vent %u km/h de %u°\n", w.where ? "dest." : "ici", w.tempC, w.code,
+                      w.windKmh, w.windFrom);
         break;
       }
       case BLE_MSG_PHONE_STATUS: {
@@ -915,23 +948,75 @@ static void distStrings(const DirState &d, char *num, size_t n, const char *&uni
   else { snprintf(num, n, "%d", (int)(d.distM / 1000.0 + 0.5)); unit = "km"; }
 }
 
+// Direction d'où vient le vent, ici (< 0 : pas de météo récente)
+static float windFromNow() {
+  return phone::wxFresh(BLE_WX_HERE, millis()) ? (float)phone::wx[BLE_WX_HERE].windFrom : -1.0f;
+}
+
 static void drawCompass() {
-  static float lastH = -999, lastB = -999;
+  static float lastH = -999, lastB = -999, lastW = -999;
   static char lastNum[12];
   DirState d = dirState();
   char num[12];
   const char *unit;
   distStrings(d, num, sizeof(num), unit);
-  if (!frameForce && fabsf(d.heading - lastH) < 0.4f && fabsf(d.bearing - lastB) < 0.4f && strcmp(num, lastNum) == 0)
+  float w = windFromNow();
+  if (!frameForce && fabsf(d.heading - lastH) < 0.4f && fabsf(d.bearing - lastB) < 0.4f && strcmp(num, lastNum) == 0 &&
+      w == lastW)
     return;
-  lastH = d.heading; lastB = d.bearing; strcpy(lastNum, num);
+  lastH = d.heading; lastB = d.bearing; lastW = w; strcpy(lastNum, num);
   frameForce = false;
   gfx::Surf s = gfx::onSprite(spr, pg_compass::SX, pg_compass::SY);
-  pg_compass::draw(s, d.heading, d.bearing, d.haveDest, num, unit);
+  pg_compass::draw(s, d.heading, d.bearing, d.haveDest, num, unit, w);
   spr.pushSprite(pg_compass::SX, pg_compass::SY);
 }
 
-static char destCache[2][40];
+static char destCache[4][40];
+static bool wxShowDest = false;  // tuile MÉTÉO : ici ou à destination (toucher la tuile)
+
+// Tuiles MÉTÉO et VENT (seconde rangée de la page Direction)
+static void drawWeatherTiles(const DirState &d) {
+  const uint32_t now = millis();
+  const bool destOk = phone::wxFresh(BLE_WX_DEST, now) && d.haveDest;
+  const int wi = wxShowDest && destOk ? BLE_WX_DEST : BLE_WX_HERE;
+  char v[12], s1[24], s2[24], key[40];
+  if (phone::wxFresh(wi, now)) {
+    const BleWeather &w = phone::wx[wi];
+    snprintf(v, sizeof(v), "%d°", (int)lroundf(w.tempC));
+    snprintf(s1, sizeof(s1), "%s", bleWeatherLabel(w.code));
+    if (w.rainInH == 0) snprintf(s2, sizeof(s2), "il pleut");
+    else if (w.rainInH <= 6) snprintf(s2, sizeof(s2), "pluie ~%d h", w.rainInH);
+    else snprintf(s2, sizeof(s2), "sec 6 h");
+  } else {
+    snprintf(v, sizeof(v), "--");
+    snprintf(s1, sizeof(s1), "via tél.");
+    s2[0] = 0;
+  }
+  snprintf(key, sizeof(key), "%d%s|%s|%s", wi, v, s1, s2);
+  if (strcmp(key, destCache[2]) != 0) {
+    strcpy(destCache[2], key);
+    pg_compass::tileLabel(scr(), 4, wi == BLE_WX_DEST ? "À DEST." : (destOk ? "MÉTÉO ›" : "MÉTÉO"), pg_compass::TILE2_Y);
+    pg_compass::tileUpdate(scr(), 4, v, col::TXT, s1, s2, pg_compass::TILE2_Y);
+  }
+  // vent ici, par rapport au cap
+  if (phone::wxFresh(BLE_WX_HERE, now)) {
+    const BleWeather &w = phone::wx[BLE_WX_HERE];
+    snprintf(v, sizeof(v), "%d", w.windKmh);
+    float rel = pg_compass::norm360(w.windFrom - d.heading + 180.0f) - 180.0f;  // > 0 : vient de droite
+    snprintf(s1, sizeof(s1), "%s", w.windKmh < 4 ? "calme" : fabsf(rel) <= 45 ? "de face" : fabsf(rel) >= 135 ? "dans le dos"
+                                                         : rel > 0 ? "de droite" : "de gauche");
+    snprintf(s2, sizeof(s2), "km/h · raf.%d", w.gustKmh);
+  } else {
+    snprintf(v, sizeof(v), "--");
+    snprintf(s1, sizeof(s1), "via tél.");
+    s2[0] = 0;
+  }
+  snprintf(key, sizeof(key), "%s|%s|%s", v, s1, s2);
+  if (strcmp(key, destCache[3]) != 0) {
+    strcpy(destCache[3], key);
+    pg_compass::tileUpdate(scr(), 251, v, col::AMBER, s1, s2, pg_compass::TILE2_Y);
+  }
+}
 
 static void drawDirectionTiles() {
   DirState d = dirState();
@@ -956,6 +1041,7 @@ static void drawDirectionTiles() {
     strcpy(destCache[1], key);
     pg_compass::tileUpdate(scr(), 251, v, d.haveDest ? col::ACCENT : col::SEC, s1, s2);
   }
+  drawWeatherTiles(d);
 }
 
 // =====================================================================
@@ -1129,6 +1215,12 @@ static void handleTouch() {
     }
     return;
   }
+  if (page == 1 && !phone::navActive && e == TE_TAP && touch.x <= 70 && touch.y >= 146 && touch.y <= 206) {
+    wxShowDest = !wxShowDest;  // tuile MÉTÉO : ici <-> destination
+    destCache[2][0] = 0;
+    drawDirectionTiles();
+    return;
+  }
   if (page == 1 && !phone::navActive && e == TE_TAP && touch.x >= 251 && touch.y >= 80 && touch.y <= 140) {  // case DEST
     openDestMenu();
     return;
@@ -1297,6 +1389,8 @@ static void enterPage() {
   } else if (page == 1) {
     pg_compass::tile(scr(), 4, "CAP", "", col::TXT, "", "");
     pg_compass::tile(scr(), 251, "DEST.", "", col::ACCENT, "", "");
+    pg_compass::tile(scr(), 4, "MÉTÉO", "", col::TXT, "", "", pg_compass::TILE2_Y);
+    pg_compass::tile(scr(), 251, "VENT", "", col::AMBER, "", "", pg_compass::TILE2_Y);
   }
   if (page <= 1) hud::pageDots(scr(), page, NB_PAGES);
   if (page == 3) histEnter();
@@ -1432,6 +1526,7 @@ void loop() {
   handleButton();
   handlePhoneMessages();
   phoneTick(millis());
+  weatherTick(millis());
 #ifdef BOARD_HAS_OTA
   fwup::tick(millis());
   if (page == 5) sys::loop();

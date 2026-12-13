@@ -31,7 +31,9 @@ static inline float norm360(float a) {
 }
 
 // heading : cap en degrés ; bearing : relèvement de la destination ; haveDest : destination connue
-static void draw(const Surf &s, float heading, float bearing, bool haveDest, const char *distNum, const char *distUnit) {
+// windFrom : direction d'où vient le vent (°), < 0 : inconnue -> repère ambre sur l'anneau, pointe vers le centre
+static void draw(const Surf &s, float heading, float bearing, bool haveDest, const char *distNum, const char *distUnit,
+                 float windFrom = -1) {
   rect(s, SX, SY, SW, SH, col::BG);
   // disque de fond (dégradé radial en trois paliers)
   disc(s, CX, CY, R_OUT, col::BORDER);
@@ -68,6 +70,15 @@ static void draw(const Surf &s, float heading, float bearing, bool haveDest, con
     line(s, mx + 3.5f, my - 3.5f, mx + 1.0f, my - 1.0f, 1.3f, col::BG);
     line(s, mx + 1.0f, my - 1.0f, mx + 3.5f, my + 1.5f, 1.3f, col::BG);
     line(s, mx + 3.5f, my + 1.5f, mx - 3.5f, my + 1.5f, 1.3f, col::BG);
+  }
+
+  // vent : triangle sur l'anneau, côté d'où il vient, pointe vers le centre
+  if (windFrom >= 0) {
+    float a = (windFrom - heading) * 0.017453292f, sa = sinf(a), ca = -cosf(a);
+    float r0 = R_OUT - 2, r1 = R_TICK - 13, hw = 7;
+    float xs[3] = {CX + r0 * sa - hw * ca, CX + r0 * sa + hw * ca, CX + r1 * sa};
+    float ys[3] = {CY + r0 * ca + hw * sa, CY + r0 * ca - hw * sa, CY + r1 * ca};
+    polygon(s, xs, ys, 3, col::AMBER);
   }
 
   // repère fixe : sens de marche
@@ -107,24 +118,31 @@ static void draw(const Surf &s, float heading, float bearing, bool haveDest, con
 
 // --- tuiles latérales (65 x 60) ----------------------------------------------------------------
 static const int TILE_Y = 80, TILE_H = 60;
+static const int TILE2_Y = 146;  // seconde rangée : météo (gauche), vent (droite)
 
 static void tile(const Surf &scr, int x, const char *label, const char *value, uint16_t valueColor,
-                 const char *sub1, const char *sub2) {
-  card(scr, x, TILE_Y, hud::TILE_W, TILE_H, 8, col::CARD, col::BORDER);
+                 const char *sub1, const char *sub2, int y = TILE_Y) {
+  card(scr, x, y, hud::TILE_W, TILE_H, 8, col::CARD, col::BORDER);
   Surf c = withBg(scr, col::CARD);
-  text(c, FONT_S9, x + 6, TILE_Y + 14, label, col::SEC, AL_L, 1);
-  text(c, FONT_B21, x + 5, TILE_Y + 34, value, valueColor, AL_L, -1);
-  text(c, FONT_S9, x + 5, TILE_Y + 46, sub1, col::TXT);
-  text(c, FONT_M9, x + 5, TILE_Y + 56, sub2, col::TER);
+  text(c, FONT_S9, x + 6, y + 14, label, col::SEC, AL_L, 1);
+  text(c, FONT_B21, x + 5, y + 34, value, valueColor, AL_L, -1);
+  text(c, FONT_S9, x + 5, y + 46, sub1, col::TXT);
+  text(c, FONT_M9, x + 5, y + 56, sub2, col::TER);
+}
+
+static void tileLabel(const Surf &scr, int x, const char *label, int y = TILE_Y) {
+  Surf c = withBg(scr, col::CARD);
+  rect(c, x + 3, y + 4, hud::TILE_W - 6, 13, col::CARD);
+  text(c, FONT_S9, x + 6, y + 14, label, col::SEC, AL_L, 1);
 }
 
 static void tileUpdate(const Surf &scr, int x, const char *value, uint16_t valueColor, const char *sub1,
-                       const char *sub2) {
+                       const char *sub2, int y = TILE_Y) {
   Surf c = withBg(scr, col::CARD);
-  rect(c, x + 3, TILE_Y + 18, hud::TILE_W - 6, TILE_H - 21, col::CARD);
-  text(c, FONT_B21, x + 5, TILE_Y + 34, value, valueColor, AL_L, -1);
-  text(c, FONT_S9, x + 5, TILE_Y + 46, sub1, col::TXT);
-  text(c, FONT_M9, x + 5, TILE_Y + 56, sub2, col::TER);
+  rect(c, x + 3, y + 18, hud::TILE_W - 6, TILE_H - 21, col::CARD);
+  text(c, FONT_B21, x + 5, y + 34, value, valueColor, AL_L, -1);
+  text(c, FONT_S9, x + 5, y + 46, sub1, col::TXT);
+  text(c, FONT_M9, x + 5, y + 56, sub2, col::TER);
 }
 
 // --- menu « Destination » (ouvert en touchant la case DEST) ----------------------------------

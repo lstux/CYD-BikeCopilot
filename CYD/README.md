@@ -155,3 +155,9 @@ Avec l'appli BLE-Companion (écran **Téléphone** : accès aux notifications, p
 ## Musique (protocole v1.4)
 
 Toucher la barre d'état → liste *Téléphone* → ligne **MUSIQUE** : titre, artiste et appli du lecteur du téléphone (Spotify, YouTube Music, podcasts…), boutons *précédent*, *lecture/pause*, *suivant*. Le son reste sur le téléphone ou le casque.
+
+## Météo et vent (protocole v1.5)
+
+Page Direction, seconde rangée de tuiles (prévisions Open-Meteo par le téléphone) :
+- **MÉTÉO** : température, ciel, pluie à venir (« pluie ~1 h », « sec 6 h »). Avec une destination, la carte demande aussi la météo là-bas : toucher la tuile pour passer de *ici* à *à dest.* (« MÉTÉO › » quand elle est disponible).
+- **VENT** : vitesse et rafales, et d'où il vient par rapport à ton cap (*de face*, *dans le dos*, *de droite*, *de gauche*) ; triangle ambre sur la rose, du côté d'où vient le vent.

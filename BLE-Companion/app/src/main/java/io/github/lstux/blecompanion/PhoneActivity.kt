@@ -173,6 +173,12 @@ class PhoneActivity : AppCompatActivity() {
         list.addView(note("Utilise aussi l'accès aux notifications. Si rien n'arrive pendant un guidage : désactiver les " +
             "« Live Updates » de Maps (Réglages Android → Applis → Maps → Notifications)."))
 
+        // --- météo ---
+        list.addView(section("MÉTÉO"))
+        list.addView(row("Météo et vent", "ici (toutes les 15 min) et à destination, par Open-Meteo", switch(Store.weatherEnabled(this)) {
+            Store.setWeatherEnabled(this, it)
+        }))
+
         // --- appels ---
         list.addView(section("APPELS"))
         val perms = PhoneCalls.permissions()

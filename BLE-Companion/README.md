@@ -81,5 +81,5 @@ L'appli gratuite **nRF Connect for Mobile** (sur un second téléphone) sait jou
 
 - Une seule connexion en cours d'établissement à la fois ; pas de nouvelle tentative si une connexion se bloque (Android la fait tomber de lui-même au bout d'une trentaine de secondes, puis le scan reprend).
 - Si le Bluetooth ou le GPS est coupé pendant le fonctionnement, rien n'est signalé : arrêter puis redémarrer.
-- Textes de l'interface en dur (français), pas d'icône d'appli, pas de thème personnalisé.
+- Textes de l'interface en dur (français), pas de thème personnalisé.
 - Les positions sont écrites « sans réponse » : on ne sait pas si la carte a bien reçu chaque position (le reste est écrit avec réponse).

@@ -178,7 +178,7 @@ class BridgeService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val notification: Notification = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_stat_bike)
             .setContentTitle("BLE-Companion")
             .setContentText("Envoi de la position GPS aux cartes BikeCopilot")
             .setContentIntent(open)

@@ -4,10 +4,11 @@
 
 // --- Écran : paysage 320x240 ---
 #define TFT_ROTATION   1      // mettre 3 si l'image est à l'envers
-// Registre MADCTL du ST7789 : la dalle de l'ONX est en miroir avec l'orientation standard de TFT_eSPI (0x60),
-// et 0xE0 l'est aussi. Valeurs essayées dans l'ordre par le bouton « Changer » de la page Système
-// (la première au démarrage tant qu'aucune n'a été choisie).
-#define DISP_MADCTL_LIST {0x20, 0xA0, 0xE0, 0x60}
+// Registre MADCTL du ST7789 : la dalle de l'ONX est en miroir avec l'orientation standard de TFT_eSPI (0x60).
+// Orientations proposées par le bouton « Changer » de la page Système ; DISP_MADCTL_DEFAULT = position
+// (à partir de 0) de celle utilisée tant qu'aucune n'a été choisie : 0xA0, vérifiée sur la carte.
+#define DISP_MADCTL_LIST    {0x20, 0xA0, 0xE0, 0x60}
+#define DISP_MADCTL_DEFAULT 1
 
 // --- Bus I2C interne (connecteur Grove aussi) : expandeur PCF8574, tactile CST826, RTC, boussole optionnelle ---
 #define I2C_SDA_PIN    8

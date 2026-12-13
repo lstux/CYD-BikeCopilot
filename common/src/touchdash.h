@@ -212,7 +212,10 @@ static const int DISP_N = sizeof(DISP_ORIENTS);
 #else
 static const int DISP_N = 1;
 #endif
-static int dispIdx = 0;
+#ifndef DISP_MADCTL_DEFAULT
+#define DISP_MADCTL_DEFAULT 0
+#endif
+static int dispIdx = DISP_MADCTL_DEFAULT;
 static int dispOrient() {
 #ifdef DISP_MADCTL_LIST
   return DISP_ORIENTS[dispIdx % DISP_N];
@@ -917,8 +920,8 @@ void setup() {
   {
     Preferences p;
     p.begin("disp", true);
-    dispIdx = p.getInt("oi", 0);
-    if (dispIdx < 0 || dispIdx >= DISP_N) dispIdx = 0;
+    dispIdx = p.getInt("oi", DISP_MADCTL_DEFAULT);
+    if (dispIdx < 0 || dispIdx >= DISP_N) dispIdx = DISP_MADCTL_DEFAULT;
     calOrient = p.getInt("cal", -1);
     p.end();
   }

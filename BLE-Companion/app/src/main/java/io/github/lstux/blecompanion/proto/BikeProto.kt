@@ -28,7 +28,9 @@ object BikeProto {
     const val MSG_FILE_BEGIN = 0x05
     const val MSG_FILE_DATA = 0x06
     const val MSG_FILE_END = 0x07
+    const val MSG_WIFI = 0x08
     const val EVT_FILE_ACK = 0x40
+    const val EVT_WIFI_ACK = 0x41
     const val FILE_ROUTE = 1
     const val NAME_MAX = 32          // octets UTF-8 d'un nom
     const val FILE_MAX = 1024 * 1024 // 1 Mo, comme BLE_FILE_MAX côté carte
@@ -160,6 +162,17 @@ object BikeProto {
         if (v.size < 4 || (v[0].toInt() and 0xFF) != EVT_FILE_ACK || (v[1].toInt() and 0xFF) < 2) return null
         return FileAck(v[2].toInt() and 0xFF, v[3].toInt() and 0xFF)
     }
+
+    /** WIFI : réseau à utiliser par la carte (nom 1..32 octets, mot de passe 0..64 octets). `null` si trop long. */
+    fun encodeWifi(ssid: String, password: String): ByteArray? {
+        val s = ssid.toByteArray(Charsets.UTF_8)
+        val p = password.toByteArray(Charsets.UTF_8)
+        if (s.isEmpty() || s.size > 32 || p.size > 64) return null
+        return message(MSG_WIFI, byteArrayOf(s.size.toByte()) + s + p)
+    }
+
+    /** true si c'est l'accusé « réseau Wi-Fi enregistré ». */
+    fun isWifiAck(v: ByteArray): Boolean = v.size >= 3 && (v[0].toInt() and 0xFF) == EVT_WIFI_ACK && v[2].toInt() == 0
 
     fun fileStatusText(status: Int): String = when (status) {
         0 -> "reçue"

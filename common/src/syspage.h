@@ -5,12 +5,13 @@
 #include "hud.h"
 #include "wifinet.h"
 #include "fwupdate.h"
+#include "sdweb.h"
 #include "qrcode.h"  // générateur de QR code d'ESP-IDF (esp_qrcode_generate)
 
 namespace sys {
 using namespace gfx;
 
-enum Pending { P_NONE, P_CHECK, P_INSTALL };
+enum Pending { P_NONE, P_CHECK, P_INSTALL, P_TRANSFER };
 static Pending pending = P_NONE;
 static char msg[48] = "";
 static uint16_t msgColor = col::SEC;
@@ -85,6 +86,7 @@ static void drawMain() {
   char net[48];
   snprintf(net, sizeof(net), "%s%s%s", wnet::saved() ? wnet::ssid : "aucun", st[0] ? " · " : "", st);
   row(s, y, true, false, "Réseau", net, wnet::saved() ? col::SEC : col::TER);
+  button(s, 307, y + ROW_H / 2, 70, "Transfert", true);
   y += ROW_H;
   row(s, y, false, true, "Réglage", "", col::SEC);
   button(s, 307, y + ROW_H / 2, 70, "Oublier", false, wnet::saved());
@@ -142,8 +144,68 @@ static void drawPortal() {
   button(s, 307, 196, 80, "Annuler", false);
 }
 
+// --- mode Transfert : serveur web de la carte SD ---
+static uint32_t shownFiles = 0xFFFFFFFF;
+
+static void drawTransferStats() {
+  Surf s = screen();
+  rect(s, 168, 150, 152, 30, col::BG);
+  char b[40];
+  snprintf(b, sizeof(b), "%lu fichier(s) reçu(s)", (unsigned long)sdweb::files);
+  text(s, FONT_M9, 168, 162, b, col::SEC);
+  snprintf(b, sizeof(b), "%.1f Mo", sdweb::bytes / 1048576.0);
+  text(s, FONT_M9, 168, 176, b, col::SEC);
+  shownFiles = sdweb::files;
+}
+
+static void drawTransfer() {
+  Surf s = screen();
+  rect(s, 0, 20, 320, 206, col::BG);
+  bool ap = wnet::isAP();
+  String ip = ap ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
+  char qr[96];
+  if (ap) snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", wnet::apName, WIFI_AP_PASS);
+  else snprintf(qr, sizeof(qr), "http://%s/", ip.c_str());
+  qrX = 8;
+  qrY = 30;
+  esp_qrcode_config_t cfg = ESP_QRCODE_CONFIG_DEFAULT();
+  cfg.display_func = qrDraw;
+  cfg.max_qrcode_version = 6;
+  esp_qrcode_generate(&cfg, qr);
+  int x = 168;
+  text(s, FONT_B13, x, 44, "Transfert de fichiers", col::TXT);
+  char b[64];
+  if (ap) {
+    text(s, FONT_M9, x, 62, "Rejoins le réseau (QR code) :", col::SEC);
+    text(s, FONT_S11, x, 77, wnet::apName, col::ACCENT);
+    snprintf(b, sizeof(b), "mot de passe : %s", WIFI_AP_PASS);
+    text(s, FONT_M9, x, 91, b, col::SEC);
+  } else {
+    text(s, FONT_M9, x, 62, "Sur le même réseau Wi-Fi,", col::SEC);
+    text(s, FONT_M9, x, 76, "ouvre dans un navigateur :", col::SEC);
+  }
+  snprintf(b, sizeof(b), "http://%s", ip.c_str());
+  text(s, FONT_S11, x, ap ? 111 : 96, b, col::ACCENT);
+  snprintf(b, sizeof(b), "%s.local", sdweb::host);
+  text(s, FONT_M9, x, ap ? 126 : 112, b, col::SEC);
+  drawTransferStats();
+  button(s, 307, 204, 80, "Arrêter", false);
+}
+
+static void stopTransfer() {
+  sdweb::stop();
+  wnet::off();
+  pending = P_NONE;
+}
+
+static void startServer() {
+  sdweb::begin(BLE_NAME_PREFIX, BLE_NAME_PREFIX);
+  setMsg("");
+}
+
 static void draw() {
   if (wnet::state == wnet::PORTAL) drawPortal();
+  else if (sdweb::running()) drawTransfer();
   else drawMain();
   shown = wnet::state;
 }
@@ -156,6 +218,7 @@ static void enter() {
 
 // En quittant la page : Wi-Fi éteint
 static void leave() {
+  sdweb::stop();
   if (wnet::state != wnet::OFF) wnet::off();
   pending = P_NONE;
   msg[0] = 0;
@@ -179,6 +242,14 @@ static void needWifi(Pending p) {
 }
 
 static int tap(int x, int y) {
+  if (sdweb::running()) {
+    if (x >= 220 && y >= 186 && y <= 222) {  // Arrêter
+      stopTransfer();
+      setMsg("Transfert arrêté");
+      draw();
+    }
+    return A_NONE;
+  }
   if (wnet::state == wnet::PORTAL) {
     if (x >= 220 && y >= 180 && y <= 214) {  // Annuler
       wnet::off();
@@ -190,7 +261,25 @@ static int tap(int x, int y) {
   }
   int r6 = GC_Y + 11;
   if (y >= r6 && y < r6 + ROW_H && x >= 237 && DISP_N > 1) return A_FLIP;  // orientation suivante
-  int r3 = GA_Y + 11 + 2 * ROW_H, r5 = GB_Y + 11 + ROW_H;
+  int r3 = GA_Y + 11 + 2 * ROW_H, r5 = GB_Y + 11 + ROW_H, r4 = GB_Y + 11;
+  if (y >= r4 && y < r4 + ROW_H && x >= 237) {  // Transfert : réseau enregistré, sinon point d'accès de la carte
+    pending = P_TRANSFER;
+    if (wnet::state == wnet::ONLINE) {
+      startServer();
+      draw();
+    } else if (wnet::saved()) {
+      char b[48];
+      snprintf(b, sizeof(b), "Connexion à %s…", wnet::ssid);
+      setMsg(b, col::TXT);
+      wnet::connect();
+      draw();
+    } else {
+      wnet::startAP(BLE_NAME_PREFIX);
+      startServer();
+      draw();
+    }
+    return A_NONE;
+  }
   if (y >= r3 && y < r3 + ROW_H) {
     if (x >= 237) {
       if (fwup::info.checked && fwup::info.differs) needWifi(P_INSTALL);
@@ -218,7 +307,22 @@ static int tap(int x, int y) {
 static void loop() {
   if (wnet::state == wnet::OFF) return;
   wnet::tick();
+  if (sdweb::running()) {
+    sdweb::tick();
+    static uint32_t lastStats = 0;
+    if (sdweb::files != shownFiles && millis() - lastStats > 1000) {
+      lastStats = millis();
+      drawTransferStats();
+    }
+    return;
+  }
   if (wnet::state != shown) {
+    if (wnet::state == wnet::FAILED && pending == P_TRANSFER) {  // réseau absent : point d'accès de la carte
+      wnet::startAP(BLE_NAME_PREFIX);
+      startServer();
+      draw();
+      return;
+    }
     if (wnet::state == wnet::FAILED) {
       char b[48];
       snprintf(b, sizeof(b), "Connexion à %s impossible", wnet::ssid);
@@ -231,6 +335,11 @@ static void loop() {
   if (wnet::state != wnet::ONLINE || pending == P_NONE) return;
   Pending p = pending;
   pending = P_NONE;
+  if (p == P_TRANSFER) {
+    startServer();
+    draw();
+    return;
+  }
   if (p == P_CHECK || !fwup::info.checked) {
     setMsg("Vérification…", col::TXT);
     drawMessage();

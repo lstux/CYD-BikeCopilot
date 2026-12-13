@@ -173,6 +173,19 @@ static void startPortal(const char *prefix) {
   Serial.printf("[wifi] portail : réseau %s, http://%s/\n", apName, WiFi.softAPIP().toString().c_str());
 }
 
+// Point d'accès simple (mode Transfert sans réseau enregistré) : pas de portail ni de DNS
+static void startAP(const char *prefix) {
+  stopPortal();
+  WiFi.persistent(false);
+  snprintf(apName, sizeof(apName), "%s-%04X", prefix, (unsigned)((ESP.getEfuseMac() >> 32) & 0xFFFF));
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(apName, WIFI_AP_PASS);
+  state = ONLINE;
+  Serial.printf("[wifi] point d'accès %s, http://%s/\n", apName, WiFi.softAPIP().toString().c_str());
+}
+
+static bool isAP() { return (WiFi.getMode() & WIFI_AP) != 0; }
+
 // À appeler souvent tant que le Wi-Fi est allumé
 static void tick() {
   uint32_t now = millis();
@@ -190,7 +203,7 @@ static void tick() {
     dns.processNextRequest();
     server->handleClient();
     if (saveAt && now - saveAt > 1500) connect();
-  } else if (state == ONLINE && WiFi.status() != WL_CONNECTED) {
+  } else if (state == ONLINE && !isAP() && WiFi.status() != WL_CONNECTED) {
     state = FAILED;
   }
 }

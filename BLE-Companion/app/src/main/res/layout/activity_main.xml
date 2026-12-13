@@ -41,6 +41,13 @@
         android:text="Lieux et traces"
         android:textAllCaps="false" />
 
+    <Button
+        android:id="@+id/wifiButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Wi-Fi du compteur"
+        android:textAllCaps="false" />
+
     <TextView
         android:id="@+id/messageText"
         android:layout_width="match_parent"

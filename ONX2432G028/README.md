@@ -29,6 +29,16 @@ Dernière page (**Système**, après les Réglages) : version installée, versio
 - Version : la CI inscrit la date et le commit (ex. `2026.12.12-746af61`), la même valeur que dans le manifest du site. Une compilation locale s'appelle `dev` et voit donc toujours une version « publiée » différente.
 - L'adresse du site est `UPDATE_URL` dans `config.h` : à changer si le dépôt est renommé.
 
+## Mode Transfert : la carte SD par le Wi-Fi
+
+Page Système → ligne *Réseau* → **Transfert**. La carte se connecte au réseau enregistré (ou crée son propre point d'accès `BikeCopilot-ONX-XXXX` s'il n'y en a pas, ou s'il est absent) et affiche son adresse et un QR code.
+- **Depuis un navigateur** (`http://bikecopilot-onx.local` ou l'adresse IP affichée) : parcourir la SD, télécharger, supprimer, créer un dossier, et **envoyer des fichiers ou des dossiers entiers** (bouton ou glisser-déposer), par exemple `tiles_dark/` ou des traces dans `routes/`. Les fichiers déjà présents avec la même taille sont sautés (case à décocher pour remplacer des tuiles regénérées : elles font toutes 128 Ko).
+- **Depuis l'ordinateur** : `python3 OSM-tiles/make_tiles.py … --upload bikecopilot-onx.local` génère les tuiles et envoie celles qui manquent (voir [OSM-tiles](../OSM-tiles/README.md)) ; `python3 OSM-tiles/sd_upload.py bikecopilot-onx.local DOSSIER` envoie un dossier quelconque.
+- **Arrêter** (ou quitter la page) coupe le serveur et le Wi-Fi.
+- Débit attendu : quelques centaines de Ko/s (limité par l'écriture sur la SD) ; compter quelques minutes pour une ville.
+
+**Réseau Wi-Fi depuis le téléphone** : appli BLE-Companion → *Wi-Fi du compteur* (nom pré-rempli avec celui du téléphone). Le portail avec QR code (*Configurer*) reste disponible.
+
 ## Câblage du BN-220
 
 Sur le connecteur **UART1** de la carte :
@@ -90,7 +100,7 @@ ONX2432G028/
     main.cpp            PCF8574 (reset écran), tactile CST826, SD_MMC, batterie, puis touchdash.h
 ```
 
-Mise à jour : `common/src/syspage.h` (page Système), `wifinet.h` (Wi-Fi à la demande, portail), `fwupdate.h` (téléchargement, retour arrière), `rootcas.h` (autorités HTTPS).
+Mise à jour : `common/src/syspage.h` (page Système), `wifinet.h` (Wi-Fi à la demande, portail), `fwupdate.h` (téléchargement, retour arrière), `rootcas.h` (autorités HTTPS). Transfert : `sdweb.h` (serveur) et `sdweb_page.h` (page web).
 
 Tout le reste est dans [`common/`](../common/README.md) : tableau de bord, pages, GPS (`gpsport.h`), Bluetooth (`blelink.h`), choix de la source (`possrc.h`).
 

@@ -29,6 +29,12 @@ Exemples :
   python3 OSM-tiles/make_tiles.py --bbox 48.84 2.28 48.87 2.33 --zoom 16 --out sd/ --offline --force --theme dark light
   python3 OSM-tiles/make_tiles.py --png-dir mes_tuiles_png --zoom 16 --out sd/
 
+Envoi direct sur la carte par le Wi-Fi (mode « Transfert » de la page Système de l'ONX2432G028) :
+  python3 OSM-tiles/make_tiles.py --gpx route.gpx --zoom 15 16 17 --upload bikecopilot-onx.local
+  -> génère dans --out comme d'habitude, puis n'envoie que les tuiles absentes de la carte ; la trace GPX
+     part dans /routes/ (liste « Destination » de la carte). Avec --force (tuiles regénérées, nouveau thème),
+     toutes les tuiles de la zone sont renvoyées.
+
 La page OSM-tiles/tiles-manager.html aide à choisir les zones et génère ces commandes.
 """
 import argparse
@@ -284,6 +290,8 @@ def main():
                     help="un ou plusieurs thèmes (déf. : dark light) : dark = fond sombre ; light = fond clair, "
                          "routes foncées (plein soleil) ; osm = couleurs d'origine")
     ap.add_argument("--dry-run", action="store_true", help="compter les tuiles sans rien faire")
+    ap.add_argument("--upload", metavar="ADRESSE",
+                    help="envoyer ensuite les tuiles (et la trace) à la carte par le Wi-Fi, ex. bikecopilot-onx.local")
     a = ap.parse_args()
     themes = list(dict.fromkeys(a.theme))
 
@@ -361,8 +369,32 @@ def main():
     if a.gpx:
         os.makedirs(a.out, exist_ok=True)
         shutil.copyfile(a.gpx, os.path.join(a.out, "route.gpx"))
-    print("fait : %d écrites, %d déjà présentes, %d échecs%s → copiez le contenu de '%s' à la racine de la SD"
-          % (done, skipped, failed, (", %d absentes du cache" % unavailable) if unavailable else "", a.out))
+    print("fait : %d écrites, %d déjà présentes, %d échecs%s" % (done, skipped, failed,
+          (", %d absentes du cache" % unavailable) if unavailable else ""))
+
+    if not a.upload:
+        print("→ copiez le contenu de '%s' à la racine de la SD (ou relancez avec --upload ADRESSE)" % a.out)
+        return
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import sd_upload
+    try:
+        i = sd_upload.info(a.upload)
+        print("Carte : %s, firmware %s, SD %.1f / %.1f Go utilisés" % (i["board"], i["version"], i["used"] / 2**30, i["total"] / 2**30))
+    except Exception as e:  # noqa: BLE001
+        sys.exit("Carte injoignable (%s) : mode Transfert lancé (page Système) ? même réseau Wi-Fi ? (%s)" % (a.upload, e))
+    pairs = []
+    for th in themes:
+        for z, x, y in todo:
+            rel = "tiles_%s/%d/%d/%d.raw" % (th, z, x, y)
+            pairs.append((os.path.join(a.out, rel), "/" + rel))
+    s, k, f = sd_upload.sync(a.upload, pairs, "tuiles", force=a.force)  # --force : tuiles regénérées, tout renvoyer
+    if a.gpx:  # la trace va dans /routes/, où la carte la propose dans sa liste « Destination »
+        name = re.sub(r"[^A-Za-z0-9_-]+", "_", os.path.splitext(os.path.basename(a.gpx))[0]).strip("_")[:32] or "trace"
+        s2, k2, f2 = sd_upload.sync(a.upload, [(a.gpx, "/routes/%s.gpx" % name)], "trace")
+        s, k, f = s + s2, k + k2, f + f2
+    print("envoi : %d envoyés, %d déjà sur la carte, %d échecs" % (s, k, f))
+    if f:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

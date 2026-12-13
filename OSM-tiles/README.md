@@ -38,3 +38,21 @@ python3 -m http.server -d OSM-tiles 8000     # puis http://localhost:8000/tiles-
 **Format des fichiers.** `tiles_<thème>/<z>/<x>/<y>.raw` : 256×256 pixels, RGB565 big-endian (131072 octets), c'est l'ordre des octets d'un sprite TFT_eSPI en 16 bits. Les cartes lisent les lignes de la tuile directement dans la mémoire du sprite.
 
 Licence : GPL-3.0, voir [LICENSE](../LICENSE). Les données de carte sont © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright).
+
+## Envoyer directement à la carte (Wi-Fi)
+
+Sur l'ONX2432G028 : page Système → **Transfert** (la carte affiche son adresse). Puis, depuis la racine du dépôt :
+
+```sh
+# génère comme d'habitude dans sd/, puis envoie les tuiles qui manquent sur la carte (et la trace dans /routes/)
+python3 OSM-tiles/make_tiles.py --gpx route.gpx --zoom 15 16 17 --upload bikecopilot-onx.local
+# après un changement de thème : --offline --force regénère ET renvoie toutes les tuiles de la zone
+python3 OSM-tiles/make_tiles.py --gpx route.gpx --zoom 15 16 17 --offline --force --upload bikecopilot-onx.local
+# envoyer un dossier quelconque (déjà généré) : seuls les fichiers absents ou de taille différente partent
+python3 OSM-tiles/sd_upload.py bikecopilot-onx.local sd/tiles_dark
+python3 OSM-tiles/sd_upload.py bikecopilot-onx.local sd/tiles_dark --force     # tout renvoyer
+```
+
+Si `bikecopilot-onx.local` ne répond pas (certains réseaux ou Windows sans mDNS), utiliser l'adresse IP affichée par la carte.
+Dans `tiles-manager.html`, le champ « Envoyer à la carte (Wi-Fi) » ajoute `--upload` aux commandes. La page web de la carte (même adresse dans un navigateur) permet aussi de glisser-déposer des dossiers.
+

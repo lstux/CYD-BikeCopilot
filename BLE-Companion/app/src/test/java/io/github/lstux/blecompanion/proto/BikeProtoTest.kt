@@ -98,4 +98,13 @@ class BikeProtoTest {
         assertEquals(2, ack.status)
         assertNull(BikeProto.parseFileAck(hex("41 02 07 02")))
     }
+
+    @Test
+    fun wifi() {
+        assertArrayEquals(hex("08 0b 04 4d 61 69 73 73 65 63 72 65 74"), BikeProto.encodeWifi("Mais", "secret")!!)
+        assertArrayEquals(hex("08 04 03 42 6f 78"), BikeProto.encodeWifi("Box", "")!!)
+        assertNull(BikeProto.encodeWifi("", "x"))
+        assertNull(BikeProto.encodeWifi("a".repeat(33), "x"))
+        assertTrue(BikeProto.isWifiAck(hex("41 01 00")))
+    }
 }

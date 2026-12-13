@@ -27,7 +27,9 @@ enum BleMsgType : uint8_t {
   BLE_MSG_FILE_BEGIN = 0x05,  // début d'un fichier (trace GPX…) : numéro, nature, taille, CRC-32, nom
   BLE_MSG_FILE_DATA = 0x06,   // morceau du fichier : numéro, position, octets
   BLE_MSG_FILE_END = 0x07,    // fin du fichier : la carte vérifie et répond FILE_ACK
+  BLE_MSG_WIFI = 0x08,        // réseau Wi-Fi à utiliser (mises à jour, transfert) : nom, mot de passe
   BLE_EVT_FILE_ACK = 0x40,    // carte -> téléphone (Event) : numéro, résultat (BleFileStatus)
+  BLE_EVT_WIFI_ACK = 0x41,    // carte -> téléphone (Event) : 0 = réseau enregistré
 };
 
 enum BleFileKind : uint8_t { BLE_FILE_ROUTE = 1 };  // trace GPX à suivre, rangée dans /routes/
@@ -299,4 +301,31 @@ inline uint32_t bleCrc32(uint32_t crc, const uint8_t* p, size_t n) {
     for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
   }
   return ~crc;
+}
+
+// WIFI : longueur du nom (uint8, 1..32), nom (octets), puis le mot de passe jusqu'à la fin (0..64 octets)
+struct BleWifi {
+  char ssid[33] = "";
+  char pass[65] = "";
+};
+
+inline bool bleParseWifi(const uint8_t* p, size_t len, BleWifi& w) {
+  if (len < 2) return false;
+  const size_t sl = p[0];
+  if (sl < 1 || sl > 32 || 1 + sl > len) return false;
+  const size_t pl = len - 1 - sl;
+  if (pl > 64) return false;
+  w = BleWifi();
+  memcpy(w.ssid, p + 1, sl);
+  w.ssid[sl] = 0;
+  memcpy(w.pass, p + 1 + sl, pl);
+  w.pass[pl] = 0;
+  return true;
+}
+
+inline size_t bleBuildWifiAck(uint8_t* out, uint8_t status) {
+  out[0] = BLE_EVT_WIFI_ACK;
+  out[1] = 1;
+  out[2] = status;
+  return 3;
 }

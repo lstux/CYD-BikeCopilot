@@ -213,6 +213,11 @@ class BridgeService : Service() {
                 message = if (targets.isEmpty()) "Trace gardée : envoyée dès qu'une carte se connecte" else ""
                 targets.forEach { it.sendFile(c.name, bytes) }
             }
+            is Command.SetWifi -> {
+                val targets = ready().filter { it.acceptsWifi }
+                message = if (targets.isEmpty()) "Aucune carte connectée n'utilise le Wi-Fi (ONX2432G028)" else ""
+                targets.forEach { it.sendWifi(c.ssid, c.password) }
+            }
         }
         publish()
     }
@@ -260,6 +265,7 @@ class BridgeService : Service() {
         private var boardName = ""
         private var info: BikeProto.DeviceInfo? = null
         val acceptsFiles get() = info?.accepts(BikeProto.MSG_FILE_BEGIN) == true
+        val acceptsWifi get() = info?.accepts(BikeProto.MSG_WIFI) == true
 
         // File d'écritures : le GATT d'Android n'accepte qu'une opération à la fois. Les positions passent devant
         // (une seule en attente : la plus récente), le reste (destination, lieux, morceaux de fichier) dans l'ordre.
@@ -379,6 +385,13 @@ class BridgeService : Service() {
             val list = Store.places(this@BridgeService).take(Store.MAX_PLACES)
             if (list.isEmpty()) enqueue(Op(BikeProto.encodePlace(0, 0, 0.0, 0.0, ""), false, KIND_MSG))
             list.forEachIndexed { i, p -> enqueue(Op(BikeProto.encodePlace(i, list.size, p.lat, p.lon, p.name), false, KIND_MSG)) }
+        }
+
+        fun sendWifi(ssid: String, password: String) {
+            val m = BikeProto.encodeWifi(ssid, password) ?: return
+            enqueue(Op(m, false, KIND_MSG))
+            lastStatus = "réseau Wi-Fi « $ssid » : envoi…"
+            refreshDetail()
         }
 
         /** Envoie un fichier GPX : FILE_BEGIN, morceaux FILE_DATA, FILE_END (écritures avec réponse). */
@@ -516,6 +529,12 @@ class BridgeService : Service() {
             onEvent(c.value ?: ByteArray(0))
 
         private fun onEvent(v: ByteArray) {
+            if (BikeProto.isWifiAck(v)) {
+                lastStatus = "réseau Wi-Fi enregistré sur la carte"
+                refreshDetail()
+                publish()
+                return
+            }
             val ack = BikeProto.parseFileAck(v) ?: return
             if (ack.id == fileId) {
                 lastStatus = "trace « $fileName » : ${BikeProto.fileStatusText(ack.status)}"

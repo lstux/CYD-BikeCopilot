@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.placesButton).setOnClickListener { PlacesActivity.open(this) }
+        findViewById<Button>(R.id.wifiButton).setOnClickListener { WifiActivity.open(this) }
 
         toggle.setOnClickListener {
             when {

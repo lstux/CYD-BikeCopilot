@@ -18,6 +18,7 @@ C'est l'équivalent « Bluetooth » de SensorServer (qui passe par le Wi-Fi). Pe
 - **Traces GPX** : *Importer un GPX…* ou partager un fichier `.gpx` vers l'appli, puis *Envoyer* : la trace est copiée sur la carte SD de la carte (`/routes/`), vérifiée (CRC), puis suivie tout de suite.
 - Une destination ou une trace demandée alors qu'aucune carte n'est connectée est envoyée à la prochaine qui se connecte.
 - La carte répond aux envois de fichiers sur la caractéristique *Event* (FILE_ACK) ; l'état s'affiche sous chaque carte.
+- **Wi-Fi du compteur** : envoie le réseau Wi-Fi (nom pré-rempli avec celui du téléphone, mot de passe) aux cartes qui l'utilisent (ONX2432G028 : mises à jour, mode Transfert). Le Bluetooth n'étant pas chiffré pour l'instant, le mot de passe passe en clair pendant l'envoi.
 
 ## Comment ça s'organise (le B.A.-BA d'un projet Android)
 

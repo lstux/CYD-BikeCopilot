@@ -10,6 +10,8 @@ Compteur / tableau de bord de vélo sur petites cartes ESP32 à écran : vitesse
 | [BLE-Companion](BLE-Companion/README.md) | appli Android : envoie la position GPS du téléphone aux cartes en Bluetooth LE (protocole dans [common/ble](common/ble/PROTOCOL.md)) | écrite, non testée |
 | [OSM-tiles](OSM-tiles/README.md) | outils partagés : téléchargement, conversion (thèmes sombre / clair) et choix des zones de tuiles OSM | utilisable |
 
+Ce qui est prévu : [ROADMAP.md](ROADMAP.md).
+
 ## Installer
 
 **[Flasher depuis le navigateur](https://lstux.github.io/CYD-BikeCopilot/flash/)** (Chrome ou Edge sur ordinateur) : les firmwares sont compilés par GitHub Actions à chaque modification de `main`. Mode d'emploi : [Installer](docs/installer.md).

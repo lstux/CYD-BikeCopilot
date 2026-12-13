@@ -112,7 +112,11 @@ static void pollGps() {
 static void startPhoneLinkIfNeeded() {
   // position, destination, lieux et traces GPX (protocole v1.1)
   static const uint8_t accepted[] = {BLE_MSG_GPS_FIX, BLE_MSG_DEST, BLE_MSG_PLACE, BLE_MSG_FILE_BEGIN, BLE_MSG_FILE_DATA,
-                                     BLE_MSG_FILE_END};
+                                     BLE_MSG_FILE_END
+#ifdef BOARD_HAS_OTA
+                                     , BLE_MSG_WIFI  // réseau Wi-Fi (cartes avec mise à jour / transfert)
+#endif
+  };
   if (cfg.posMode != PM_GPS) bleLinkBegin(BLE_NAME_PREFIX, BLE_BOARD_ID, accepted, sizeof(accepted));
 }
 
@@ -418,6 +422,18 @@ static void handlePhoneMessages() {
         if (bleParseFileData(p, n, id, off, d, dn)) routes::data(id, off, d, dn);
         break;
       }
+#ifdef BOARD_HAS_OTA
+      case BLE_MSG_WIFI: {  // réseau Wi-Fi envoyé par l'appli (mises à jour, transfert)
+        BleWifi w;
+        if (!bleParseWifi(p, n, w)) break;
+        wnet::store(w.ssid, w.pass);
+        uint8_t ack[3];
+        bleLinkNotify(ack, bleBuildWifiAck(ack, 0));
+        Serial.printf("[ble] réseau Wi-Fi reçu : %s\n", w.ssid);
+        if (page == 5) sys::draw();
+        break;
+      }
+#endif
       case BLE_MSG_FILE_END: {
         if (n < 1) break;
         char name[BLE_NAME_MAX + 1];

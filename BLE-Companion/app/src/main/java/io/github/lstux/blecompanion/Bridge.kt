@@ -30,6 +30,9 @@ sealed class Command {
 
     /** Envoyer une trace GPX importée (FILE_*) aux cartes connectées. */
     data class SendRoute(val name: String) : Command()
+
+    /** Donner un réseau Wi-Fi aux cartes connectées qui en ont besoin (mises à jour, transfert de fichiers). */
+    data class SetWifi(val ssid: String, val password: String) : Command()
 }
 
 /**

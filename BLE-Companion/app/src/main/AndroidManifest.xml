@@ -23,6 +23,8 @@
 
     <!-- Internet : suivre les liens courts partagés (maps.app.goo.gl…) et chercher une adresse (géocodeur). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Nom du réseau Wi-Fi du téléphone, pour pré-remplir « Wi-Fi du compteur ». -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- L'appli n'a aucun sens sans BLE : le Play Store (ou l'installation) l'écartera des téléphones qui n'en ont pas. -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
@@ -43,6 +45,10 @@
 
         <activity
             android:name=".PlacesActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".WifiActivity"
             android:exported="false" />
 
         <!-- Partager vers BLE-Companion : un lieu (texte, lien, geo:) ou une trace GPX -->

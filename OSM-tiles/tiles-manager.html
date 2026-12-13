@@ -104,6 +104,7 @@ pre { margin: 6px 0 0; padding: 10px; background: var(--code); color: var(--code
       </div></div>
     <div><label for="cache">Cache des originales</label><input type="text" id="cache" value="tiles_src" spellcheck="false"></div>
     <div><label for="out">Dossier de sortie</label><input type="text" id="out" value="sd/" spellcheck="false"></div>
+    <div><label for="upload" title="Mode Transfert de la page Système (ONX2432G028). Vide : copie à la main sur la SD.">Envoyer à la carte (Wi-Fi)</label><input type="text" id="upload" value="" placeholder="ex. bikecopilot-onx.local" spellcheck="false"></div>
   </div>
 
   <h2>Niveaux de zoom</h2>
@@ -137,7 +138,9 @@ pre { margin: 6px 0 0; padding: 10px; background: var(--code); color: var(--code
   <div class="cmdhead"><span>2. Reconvertir depuis le cache (sans réseau)</span><button id="copy2" class="link">Copier</button></div>
   <pre id="cmd2">—</pre>
   <p class="hint">La commande 2 écrase les .raw existants : à utiliser après un changement de thème ou de traitement.
-  Copiez ensuite le contenu du dossier de sortie à la racine de la carte SD.</p>
+  Copiez ensuite le contenu du dossier de sortie à la racine de la carte SD, ou indiquez l'adresse de la carte
+  (« Envoyer à la carte ») : avec la page Système → <b>Transfert</b> ouverte sur la carte, les commandes envoient
+  directement les tuiles par le Wi-Fi (seulement celles qui manquent ; toutes avec la commande 2).</p>
 </aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -297,7 +300,7 @@ $("zooms").onchange = e => {
   refresh();
 };
 $("style").onchange = () => { $("customBox").style.display = $("style").value === "custom" ? "block" : "none"; refresh(); };
-["styleName", "styleUrl", "cache", "out"].forEach(id => $(id).oninput = refresh);
+["styleName", "styleUrl", "cache", "out", "upload"].forEach(id => $(id).oninput = refresh);
 $("themes").onchange = refresh;
 const themeList = () => ["dark", "light", "osm"].filter(t => document.querySelector(`#themes [data-t="${t}"]`).checked);
 
@@ -328,6 +331,8 @@ function commands() {
   const th = themeList();
   if (th.join(" ") !== "dark light") common.push("--theme " + (th.join(" ") || "dark"));
   common.push("--out " + sq($("out").value.trim() || "sd/"));
+  const up = $("upload").value.trim();
+  if (up) common.push("--upload " + sq(up));
   const lines1 = [], lines2 = [];
   for (const z of zones) {
     let sel;
@@ -426,7 +431,7 @@ function save() {
     localStorage.setItem("tm-state", JSON.stringify({
       zones: zones.filter(z => z.kind === "bbox").map(z => ({ n: z.name, b: z.bounds })),
       zooms: zoomList(), style: $("style").value, sn: $("styleName").value, su: $("styleUrl").value,
-      themes: themeList(), cache: $("cache").value, out: $("out").value
+      themes: themeList(), cache: $("cache").value, out: $("out").value, upload: $("upload").value
     }));
   } catch (e) {}
 }
@@ -434,7 +439,7 @@ try {
   const st = JSON.parse(localStorage.getItem("tm-state") || "null");
   if (st) {
     $("style").value = st.style || "osm"; $("styleName").value = st.sn || "mon-fond"; $("styleUrl").value = st.su || "";
-    if (Array.isArray(st.themes)) document.querySelectorAll("#themes input").forEach(i => i.checked = st.themes.includes(i.dataset.t)); $("cache").value = st.cache || "tiles_src"; $("out").value = st.out || "sd/";
+    if (Array.isArray(st.themes)) document.querySelectorAll("#themes input").forEach(i => i.checked = st.themes.includes(i.dataset.t)); $("cache").value = st.cache || "tiles_src"; $("out").value = st.out || "sd/"; $("upload").value = st.upload || "";
     $("customBox").style.display = $("style").value === "custom" ? "block" : "none";
     if (Array.isArray(st.zooms)) { activeZooms.clear(); st.zooms.forEach(z => activeZooms.add(z)); document.querySelectorAll("#zooms input").forEach(i => i.checked = activeZooms.has(+i.dataset.z)); }
     (st.zones || []).forEach(z => addBBox(z.b, z.n));

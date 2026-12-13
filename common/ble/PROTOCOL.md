@@ -55,9 +55,11 @@ Le nom GAP de la carte (affiché dans l'appli) est libre, par exemple `BikeCopil
 | `0x05` | téléphone → carte | **FILE_BEGIN** (début d'un fichier : trace GPX…) | défini (v1.1) |
 | `0x06` | téléphone → carte | **FILE_DATA** (morceau de fichier) | défini (v1.1) |
 | `0x07` | téléphone → carte | **FILE_END** (fin de fichier) | défini (v1.1) |
-| `0x08`–`0x3F` | téléphone → carte | libres (météo, notifications, cadence…) | libre |
+| `0x08` | téléphone → carte | **WIFI** (réseau Wi-Fi de la carte : nom, mot de passe) | défini (v1.1) |
+| `0x09`–`0x3F` | téléphone → carte | libres (météo, notifications, cadence…) | libre |
 | `0x40` | carte → téléphone | **FILE_ACK** (résultat d'un envoi de fichier, sur *Event*) | défini (v1.1) |
-| `0x41`–`0x7F` | carte → téléphone | libres (messages d'*Event*) | libre |
+| `0x41` | carte → téléphone | **WIFI_ACK** (réseau enregistré, sur *Event*) | défini (v1.1) |
+| `0x42`–`0x7F` | carte → téléphone | libres (messages d'*Event*) | libre |
 | `0x80`–`0xFF` | — | expérimental, propre à un projet (non standardisé) | libre |
 
 Un type inconnu est **ignoré** sans erreur (et la connexion reste ouverte).
@@ -149,6 +151,20 @@ FILE_END : `id` (uint8). La carte vérifie la taille et le CRC, puis répond sur
 Une erreur détectée dès FILE_BEGIN (pas de SD, trop gros) est répondue tout de suite. Un fichier n'est mis en place (renommé) qu'une fois vérifié : un envoi interrompu ne remplace pas une trace existante.
 La carte suit la nouvelle trace et affiche la carte.
 
+## `0x08` WIFI — réseau Wi-Fi de la carte
+
+Pour les cartes qui utilisent le Wi-Fi (mises à jour, mode Transfert : ONX2432G028).
+
+| Offset | Taille | Type | Champ |
+|---|---|---|---|
+| 0 | 1 | uint8 | `ssidLen` : 1 … 32 |
+| 1 | `ssidLen` | octets | nom du réseau |
+| 1 + `ssidLen` | 0 … 64 | octets | mot de passe (jusqu'à la fin du message ; vide = réseau ouvert) |
+
+La carte l'enregistre et répond sur *Event* `41 01 00`. **Pas de chiffrement en v1.1** (pas d'appairage) : le mot de passe passe en clair, à portée radio, pendant l'envoi.
+
+Vecteur : réseau « Mais », mot de passe « secret » : `08 0b 04 4d 61 69 73 73 65 63 72 65 74`.
+
 ## `Device Info` (lecture)
 
 | Offset | Taille | Champ |
@@ -157,7 +173,7 @@ La carte suit la nouvelle trace et affiche la carte.
 | 1 | 1 | version mineure (`1`) |
 | 2 | 1 | type de carte : `0` inconnu, `1` CYD, `2` Lilygo T4 v1.3, `3` Waveshare C6 1.47″, `4` Open Nextion ONX2432G028, `255` autre |
 | 3 | 1 | `n` : nombre de types de message acceptés dans *Feed* |
-| 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX ; la CYD et l'ONX2432G028 : `01 02 04 05 06 07`) |
+| 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX ; la CYD : `01 02 04 05 06 07` ; l'ONX2432G028 : `01 02 04 05 06 07 08`) |
 
 Le téléphone n'envoie à une carte que les types qu'elle déclare. Une version **majeure** différente de celle que connaît l'appli → l'appli ne se connecte pas et le dit.
 

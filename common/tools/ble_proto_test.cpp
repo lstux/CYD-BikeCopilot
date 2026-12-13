@@ -157,6 +157,18 @@ int main() {
     CHECK(bleCrc32(0, s, 9) == 0xCBF43926u);
     CHECK(bleCrc32(bleCrc32(0, s, 4), s + 4, 5) == 0xCBF43926u);  // par morceaux
   }
+  // WIFI
+  {
+    const uint8_t w[] = {0x04, 'M', 'a', 'i', 's', 's', 'e', 'c', 'r', 'e', 't'};
+    BleWifi x;
+    CHECK(bleParseWifi(w, sizeof w, x) && strcmp(x.ssid, "Mais") == 0 && strcmp(x.pass, "secret") == 0);
+    const uint8_t open_[] = {0x03, 'B', 'o', 'x'};
+    CHECK(bleParseWifi(open_, sizeof open_, x) && strcmp(x.ssid, "Box") == 0 && x.pass[0] == 0);
+    const uint8_t bad[] = {0x05, 'a', 'b'};
+    CHECK(!bleParseWifi(bad, sizeof bad, x));
+    uint8_t ack[3];
+    CHECK(bleBuildWifiAck(ack, 0) == 3 && ack[0] == 0x41 && ack[1] == 1 && ack[2] == 0);
+  }
   printf(fails ? "%d échec(s)\n" : "OK\n", fails);
   return fails ? 1 : 0;
 }

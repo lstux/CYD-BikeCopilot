@@ -573,21 +573,21 @@ static bool waitPress(int &rx, int &ry) {
   return true;
 }
 
-// Orientation de l'écran. Certaines dalles demandent un registre MADCTL forcé (TFT_MADCTL dans config.h) ;
-// TFT_MADCTL_FLIP est la même image tournée de 180°, choisie dans la page Système (selon le montage) et
+// Orientation de l'écran. Certaines dalles demandent un registre MADCTL forcé (DISP_MADCTL dans config.h) ;
+// DISP_MADCTL_FLIP est la même image tournée de 180°, choisie dans la page Système (selon le montage) et
 // mémorisée. L'étalonnage du tactile dépend de l'orientation : il est refait quand elle change.
 static bool dispFlip = false;
 static int dispOrient() {
-#if defined(TFT_MADCTL) && defined(TFT_MADCTL_FLIP)
-  return dispFlip ? TFT_MADCTL_FLIP : TFT_MADCTL;
-#elif defined(TFT_MADCTL)
-  return TFT_MADCTL;
+#if defined(DISP_MADCTL) && defined(DISP_MADCTL_FLIP)
+  return dispFlip ? DISP_MADCTL_FLIP : DISP_MADCTL;
+#elif defined(DISP_MADCTL)
+  return DISP_MADCTL;
 #else
   return TFT_ROTATION;
 #endif
 }
 static void dispApply() {
-#ifdef TFT_MADCTL
+#ifdef DISP_MADCTL
   tft.writecommand(0x36);
   tft.writedata(dispOrient());
 #endif

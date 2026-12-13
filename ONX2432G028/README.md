@@ -74,7 +74,7 @@ Ces réglages n'ont pas pu être testés sans la carte :
 - **Image en négatif** : enlever `-DTFT_INVERSION_OFF` dans `platformio.ini`.
 - **Rouge et bleu échangés** : `-DTFT_RGB_ORDER=TFT_BGR` dans `platformio.ini`.
 - **Image à l'envers** : page Système → Écran → *Retourner* (tourne de 180° et relance l'étalonnage du tactile).
-- **Image en miroir** : corrigé (la dalle est en miroir par rapport à TFT_eSPI : `TFT_MADCTL` dans `config.h`).
+- **Image en miroir** : corrigé (la dalle est en miroir par rapport à TFT_eSPI : `DISP_MADCTL` dans `config.h`).
 - **Écran noir ou plantage au démarrage** : remplacer `-DSPI_FREQUENCY=80000000` par `40000000`.
 - **Batterie** : pourcentage linéaire entre 3,3 et 4,2 V, à affiner. Sans batterie branchée, la tension lue peut faire croire à une batterie pleine.
 - **Mise à jour** : le QR code et le retour arrière automatique (qui dépend de la configuration du framework) sont à vérifier sur la carte.

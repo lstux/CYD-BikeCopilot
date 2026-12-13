@@ -5,9 +5,9 @@
 // --- Écran : paysage 320x240 ---
 #define TFT_ROTATION   1      // mettre 3 si l'image est à l'envers
 // Registre MADCTL du ST7789 : la dalle de l'ONX est en miroir avec l'orientation standard de TFT_eSPI.
-// TFT_MADCTL_FLIP = même image tournée de 180° (bouton « Retourner » de la page Système).
-#define TFT_MADCTL      0xE0
-#define TFT_MADCTL_FLIP 0x20
+// DISP_MADCTL_FLIP = même image tournée de 180° (bouton « Retourner » de la page Système).
+#define DISP_MADCTL      0xE0
+#define DISP_MADCTL_FLIP 0x20
 
 // --- Bus I2C interne (connecteur Grove aussi) : expandeur PCF8574, tactile CST826, RTC, boussole optionnelle ---
 #define I2C_SDA_PIN    8

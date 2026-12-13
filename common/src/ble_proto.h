@@ -11,18 +11,37 @@
 // ---- UUID (famille 0a2b00NN-ec15-422d-8e42-7dfd3f9bff50) ----
 #define BLE_UUID_SERVICE "0a2b0001-ec15-422d-8e42-7dfd3f9bff50"
 #define BLE_UUID_INFO "0a2b0002-ec15-422d-8e42-7dfd3f9bff50"   // Read
-#define BLE_UUID_FEED "0a2b0003-ec15-422d-8e42-7dfd3f9bff50"   // Write sans réponse
-#define BLE_UUID_EVENT "0a2b0004-ec15-422d-8e42-7dfd3f9bff50"  // Notify (réservé)
+#define BLE_UUID_FEED "0a2b0003-ec15-422d-8e42-7dfd3f9bff50"   // Write (avec ou sans réponse)
+#define BLE_UUID_EVENT "0a2b0004-ec15-422d-8e42-7dfd3f9bff50"  // Notify : messages de la carte (FILE_ACK…)
 
 #define BLE_PROTO_MAJOR 1
-#define BLE_PROTO_MINOR 0
+#define BLE_PROTO_MINOR 1  // 1.1 : DEST, PLACE, FILE_* (téléphone -> carte) et FILE_ACK (carte -> téléphone)
 #define BLE_MIN_WRITE_LEN 22   // taille du plus gros message v1 (GPS_FIX) : la carte doit accepter au moins ça
 #define BLE_FIX_TIMEOUT_MS 5000  // sans message depuis ce délai, la Fix n'est plus valide
 
 enum BleMsgType : uint8_t {
   BLE_MSG_GPS_FIX = 0x01,
-  // 0x02 DEST, 0x03 TIME : prévus, pas encore définis
+  BLE_MSG_DEST = 0x02,        // aller à un point (latitude, longitude, nom)
+  // 0x03 TIME : prévu, pas encore défini
+  BLE_MSG_PLACE = 0x04,       // un lieu de la liste du téléphone (index, nombre, latitude, longitude, nom)
+  BLE_MSG_FILE_BEGIN = 0x05,  // début d'un fichier (trace GPX…) : numéro, nature, taille, CRC-32, nom
+  BLE_MSG_FILE_DATA = 0x06,   // morceau du fichier : numéro, position, octets
+  BLE_MSG_FILE_END = 0x07,    // fin du fichier : la carte vérifie et répond FILE_ACK
+  BLE_EVT_FILE_ACK = 0x40,    // carte -> téléphone (Event) : numéro, résultat (BleFileStatus)
 };
+
+enum BleFileKind : uint8_t { BLE_FILE_ROUTE = 1 };  // trace GPX à suivre, rangée dans /routes/
+
+enum BleFileStatus : uint8_t {
+  BLE_FILE_OK = 0,
+  BLE_FILE_NO_STORAGE = 1,  // pas de carte SD
+  BLE_FILE_BAD_CRC = 2,     // contenu différent de celui annoncé
+  BLE_FILE_WRITE_ERR = 3,   // écriture impossible
+  BLE_FILE_TOO_BIG = 4,     // plus gros que BLE_FILE_MAX
+  BLE_FILE_BAD_SEQ = 5,     // morceau inattendu (numéro, position)
+};
+#define BLE_FILE_MAX (1024UL * 1024UL)  // 1 Mo : une trace GPX de plusieurs centaines de km
+#define BLE_NAME_MAX 32                  // octets UTF-8 d'un nom de lieu ou de fichier
 
 enum BleBoardKind : uint8_t {
   BLE_BOARD_UNKNOWN = 0,
@@ -163,4 +182,121 @@ inline bool bleHandleFeedWrite(const uint8_t* data, size_t len, Fix& f) {
 // À appeler régulièrement (loop) : invalide la Fix si plus rien n'est arrivé depuis BLE_FIX_TIMEOUT_MS.
 inline void bleExpireFix(Fix& f, uint32_t nowMs, uint32_t lastMsgMs) {
   if (f.valid && (uint32_t)(nowMs - lastMsgMs) > BLE_FIX_TIMEOUT_MS) f.valid = false;
+}
+
+// ================================================================== v1.1 : destinations, lieux, fichiers
+
+// Copie un nom UTF-8 (pas forcément terminé par 0) en le coupant à max-1 octets sans couper un caractère.
+inline void bleCopyName(char* out, size_t max, const uint8_t* p, size_t len) {
+  if (len > max - 1) {
+    len = max - 1;
+    while (len > 0 && (p[len] & 0xC0) == 0x80) len--;  // pas au milieu d'un caractère multi-octets
+  }
+  size_t n = 0;
+  for (size_t i = 0; i < len; i++) {
+    uint8_t c = p[i];
+    if (c == 0) break;
+    out[n++] = (c < 0x20) ? ' ' : (char)c;  // pas de caractères de contrôle (retours à la ligne…)
+  }
+  out[n] = 0;
+}
+
+struct BleDest {
+  double lat = 0, lon = 0;
+  char name[BLE_NAME_MAX + 1] = "";
+};
+
+// DEST : lat (int32, degrés × 10⁷), lon, puis le nom (UTF-8, facultatif, jusqu'à la fin)
+inline bool bleParseDest(const uint8_t* p, size_t len, BleDest& d) {
+  if (len < 8) return false;
+  d = BleDest();
+  d.lat = (int32_t)bleU32(p) / 1e7;
+  d.lon = (int32_t)bleU32(p + 4) / 1e7;
+  if (d.lat < -90 || d.lat > 90 || d.lon < -180 || d.lon > 180) return false;
+  bleCopyName(d.name, sizeof(d.name), p + 8, len - 8);
+  return true;
+}
+
+struct BlePlace {
+  uint8_t index = 0, count = 0;  // count = 0 : liste vide
+  BleDest dest;
+};
+
+// PLACE : index (uint8), nombre (uint8), puis comme DEST. Le téléphone envoie tous les lieux, dans l'ordre ;
+// la carte remplace sa liste à la réception du dernier (index = nombre - 1). Nombre 0 : liste vidée.
+inline bool bleParsePlace(const uint8_t* p, size_t len, BlePlace& pl) {
+  if (len < 2) return false;
+  pl = BlePlace();
+  pl.index = p[0];
+  pl.count = p[1];
+  if (pl.count == 0) return true;
+  if (pl.index >= pl.count) return false;
+  return bleParseDest(p + 2, len - 2, pl.dest);
+}
+
+// Nom de fichier sûr : lettres et chiffres ASCII, « - » et « _ » ; le reste devient « _ ». Jamais vide.
+inline void bleSafeFileName(char* out, size_t max, const char* in) {
+  size_t n = 0;
+  for (const char* c = in; *c && n < max - 1; c++) {
+    char ch = *c;
+    bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
+    if ((uint8_t)ch >= 0x80 && ((uint8_t)ch & 0xC0) == 0x80) continue;  // suite d'un caractère accentué : un seul « _ »
+    out[n++] = ok ? ch : '_';
+  }
+  if (n == 0) out[n++] = 'x';
+  out[n] = 0;
+}
+
+struct BleFileBegin {
+  uint8_t id = 0, kind = 0;
+  uint32_t size = 0, crc = 0;
+  char name[BLE_NAME_MAX + 1] = "";  // nom de fichier sûr, sans extension
+};
+
+// FILE_BEGIN : id (uint8), nature (uint8, BleFileKind), taille (uint32), CRC-32 (uint32, celui de zlib), nom
+inline bool bleParseFileBegin(const uint8_t* p, size_t len, BleFileBegin& f) {
+  if (len < 10) return false;
+  f = BleFileBegin();
+  f.id = p[0];
+  f.kind = p[1];
+  f.size = bleU32(p + 2);
+  f.crc = bleU32(p + 6);
+  char raw[BLE_NAME_MAX + 1];
+  bleCopyName(raw, sizeof(raw), p + 10, len - 10);
+  // enlève une extension .gpx éventuelle avant de nettoyer le nom
+  size_t rl = strlen(raw);
+  if (rl > 4 && (raw[rl - 4] == '.') && (raw[rl - 3] | 0x20) == 'g' && (raw[rl - 2] | 0x20) == 'p' && (raw[rl - 1] | 0x20) == 'x')
+    raw[rl - 4] = 0;
+  bleSafeFileName(f.name, sizeof(f.name), raw);
+  return true;
+}
+
+// FILE_DATA : id (uint8), position (uint32), octets jusqu'à la fin du message
+inline bool bleParseFileData(const uint8_t* p, size_t len, uint8_t& id, uint32_t& offset, const uint8_t*& data, size_t& n) {
+  if (len < 5) return false;
+  id = p[0];
+  offset = bleU32(p + 1);
+  data = p + 5;
+  n = len - 5;
+  return true;
+}
+
+// FILE_ACK (Event) : 4 octets prêts à notifier
+inline size_t bleBuildFileAck(uint8_t* out, uint8_t id, uint8_t status) {
+  out[0] = BLE_EVT_FILE_ACK;
+  out[1] = 2;
+  out[2] = id;
+  out[3] = status;
+  return 4;
+}
+
+// CRC-32 (polynôme 0xEDB88320, celui de zlib et de java.util.zip.CRC32), par morceaux :
+// crc = bleCrc32(0, a, na); crc = bleCrc32(crc, b, nb)…
+inline uint32_t bleCrc32(uint32_t crc, const uint8_t* p, size_t n) {
+  crc = ~crc;
+  while (n--) {
+    crc ^= *p++;
+    for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+  }
+  return ~crc;
 }

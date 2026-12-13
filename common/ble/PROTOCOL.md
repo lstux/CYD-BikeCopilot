@@ -1,4 +1,4 @@
-# Protocole BLE BikeCopilot — version 1.0
+# Protocole BLE BikeCopilot — version 1.1
 
 Standard commun entre l'appli Android [BLE-Companion](../../BLE-Companion/README.md) et les cartes (T4, Waveshare C6, CYD…).
 Les cartes ne font que **s'annoncer et recevoir** ; le téléphone est le *central* : il scanne, se connecte, et écrit.
@@ -21,8 +21,8 @@ Toutes les valeurs sont dans la même famille d'UUID 128 bits : `0a2b00NN-ec15-4
 |---|---|---|---|---|---|
 | 01 | **Service BikeCopilot** | `0a2b0001-ec15-422d-8e42-7dfd3f9bff50` | — | — | à mettre dans l'annonce (advertising) pour que le téléphone filtre le scan |
 | 02 | **Device Info** | `0a2b0002-ec15-422d-8e42-7dfd3f9bff50` | Read | carte → téléphone | version du protocole, type de carte, liste des messages acceptés |
-| 03 | **Feed** | `0a2b0003-ec15-422d-8e42-7dfd3f9bff50` | Write (sans réponse) | téléphone → carte | messages (voir plus bas) |
-| 04 | **Event** | `0a2b0004-ec15-422d-8e42-7dfd3f9bff50` | Notify | carte → téléphone | *réservé* : boutons, capteurs de la carte, accusés… Non utilisé en v1, mais la caractéristique doit exister pour que les cartes déjà flashées n'aient pas à changer d'UUID plus tard |
+| 03 | **Feed** | `0a2b0003-ec15-422d-8e42-7dfd3f9bff50` | Write (avec ou sans réponse) | téléphone → carte | messages (voir plus bas) |
+| 04 | **Event** | `0a2b0004-ec15-422d-8e42-7dfd3f9bff50` | Notify | carte → téléphone | réponses de la carte (v1.1 : `FILE_ACK`) ; le téléphone s'abonne (descripteur `2902`) à la connexion |
 
 Le nom GAP de la carte (affiché dans l'appli) est libre, par exemple `BikeCopilot-T4`. Le téléphone **ne se fie pas au nom** : seul l'UUID du service compte.
 
@@ -30,7 +30,8 @@ Le nom GAP de la carte (affiché dans l'appli) est libre, par exemple `BikeCopil
 
 - **Little-endian** partout (natif ESP32 et Android).
 - **MTU** : le téléphone demande 247 octets juste après la connexion. Une carte doit accepter au minimum des écritures de **22 octets** (MTU ≥ 25, car l'en-tête ATT prend 3 octets). En dessous, le téléphone affiche « carte incompatible ».
-- **Une écriture = un message.** Pas de fragmentation en v1.
+- **Une écriture = un message.** Pas de fragmentation : un fichier est envoyé en plusieurs messages `FILE_DATA`.
+- **Avec ou sans réponse** : les positions (`GPS_FIX`) sont écrites *sans réponse* (une perdue n'est pas grave) ; tout le reste *avec réponse*, ce qui règle aussi le débit d'un envoi de fichier (la carte répond quand elle a de la place).
 - **Compatibilité future : on ne fait qu'*ajouter* à la fin.** Un récepteur lit les champs qu'il connaît d'après la longueur annoncée et **ignore les octets en trop**. Si le message est plus court que prévu (ancienne appli), les champs manquants valent « inconnu ». Un champ existant ne change jamais de sens ni de taille ; si c'est indispensable, on change de numéro de type.
 - **Pas de sécurité en v1** (pas d'appairage, aucune donnée secrète n'est échangée). Piste ultérieure : liaison (bonding) + refus d'une 2ᵉ connexion centrale.
 
@@ -48,10 +49,15 @@ Le nom GAP de la carte (affiché dans l'appli) est libre, par exemple `BikeCopil
 |---|---|---|---|
 | `0x00` | — | réservé | — |
 | `0x01` | téléphone → carte | **GPS_FIX** | défini (v1) |
-| `0x02` | téléphone → carte | DEST (destination : latitude, longitude, nom) | prévu |
+| `0x02` | téléphone → carte | **DEST** (aller à un point : latitude, longitude, nom) | défini (v1.1) |
 | `0x03` | téléphone → carte | TIME (heure, fuseau) | prévu |
-| `0x04`–`0x3F` | téléphone → carte | libres (météo, notifications, cadence…) | libre |
-| `0x40`–`0x7F` | carte → téléphone | libres (messages d'*Event*) | libre |
+| `0x04` | téléphone → carte | **PLACE** (un lieu de la liste du téléphone) | défini (v1.1) |
+| `0x05` | téléphone → carte | **FILE_BEGIN** (début d'un fichier : trace GPX…) | défini (v1.1) |
+| `0x06` | téléphone → carte | **FILE_DATA** (morceau de fichier) | défini (v1.1) |
+| `0x07` | téléphone → carte | **FILE_END** (fin de fichier) | défini (v1.1) |
+| `0x08`–`0x3F` | téléphone → carte | libres (météo, notifications, cadence…) | libre |
+| `0x40` | carte → téléphone | **FILE_ACK** (résultat d'un envoi de fichier, sur *Event*) | défini (v1.1) |
+| `0x41`–`0x7F` | carte → téléphone | libres (messages d'*Event*) | libre |
 | `0x80`–`0xFF` | — | expérimental, propre à un projet (non standardisé) | libre |
 
 Un type inconnu est **ignoré** sans erreur (et la connexion reste ouverte).
@@ -89,15 +95,69 @@ Charge utile v1 : **20 octets** (message complet : 22 octets).
 | `seq` | incrémenté à chaque message reçu |
 | `valid` | `true` à la réception, `false` après 5 s de silence |
 
+## Noms (v1.1)
+
+Les noms (lieux, fichiers) sont en **UTF-8, 32 octets au plus**, coupés sans casser un caractère, sans retour à la ligne.
+Ils sont placés à la fin du message : leur longueur se déduit de `len`.
+
+## `0x02` DEST — aller à un point
+
+| Offset | Taille | Type | Champ |
+|---|---|---|---|
+| 0 | 4 | int32 | `lat`, degrés × 10⁷ |
+| 4 | 4 | int32 | `lon`, degrés × 10⁷ |
+| 8 | 0–32 | UTF-8 | `name` (facultatif) |
+
+La carte en fait sa destination (« point ») et affiche la page Direction.
+
+## `0x04` PLACE — liste des lieux du téléphone
+
+| Offset | Taille | Type | Champ |
+|---|---|---|---|
+| 0 | 1 | uint8 | `index` (0 … `count` − 1) |
+| 1 | 1 | uint8 | `count` : nombre de lieux ; **0 = liste vide** (message de 2 octets) |
+| 2 | 8 + nom | — | comme DEST |
+
+Le téléphone envoie toute sa liste, dans l'ordre, à chaque connexion et à chaque changement. La carte la remplace à la réception du dernier lieu (`index = count − 1`) et la garde en mémoire (16 lieux au plus).
+
+## Fichiers : `0x05` FILE_BEGIN, `0x06` FILE_DATA, `0x07` FILE_END, `0x40` FILE_ACK
+
+Pour envoyer une **trace GPX** (rangée par la carte dans `/routes/<nom>.gpx` sur sa carte SD). Écritures **avec réponse**.
+
+FILE_BEGIN :
+
+| Offset | Taille | Type | Champ |
+|---|---|---|---|
+| 0 | 1 | uint8 | `id` : numéro du transfert (repris dans les messages suivants) |
+| 1 | 1 | uint8 | `kind` : `1` = trace GPX |
+| 2 | 4 | uint32 | `size` : taille totale (1 Mo au plus) |
+| 6 | 4 | uint32 | `crc` : CRC-32 du fichier (celui de zlib / `java.util.zip.CRC32`) |
+| 10 | 0–32 | UTF-8 | `name` : nom du fichier ; la carte garde lettres, chiffres, `-` et `_` (le reste devient `_`) et ajoute `.gpx` |
+
+FILE_DATA : `id` (uint8), `offset` (uint32, position du morceau), puis les octets jusqu'à la fin du message.
+Les morceaux arrivent dans l'ordre ; avec une MTU de 247, 237 octets par morceau.
+
+FILE_END : `id` (uint8). La carte vérifie la taille et le CRC, puis répond sur *Event* :
+
+| Offset | Taille | Champ |
+|---|---|---|
+| 0 | 1 | `0x40` |
+| 1 | 1 | `2` (longueur) |
+| 2 | 1 | `id` |
+| 3 | 1 | `status` : `0` reçu, `1` pas de carte SD, `2` CRC faux, `3` écriture impossible, `4` trop gros, `5` morceau inattendu |
+
+Une erreur détectée dès FILE_BEGIN (pas de SD, trop gros) est répondue tout de suite. Un fichier n'est mis en place (renommé) qu'une fois vérifié : un envoi interrompu ne remplace pas une trace existante.
+La carte suit la nouvelle trace et affiche la carte.
+
 ## `Device Info` (lecture)
 
 | Offset | Taille | Champ |
 |---|---|---|
 | 0 | 1 | version majeure du protocole (`1`) |
-| 1 | 1 | version mineure (`0`) |
+| 1 | 1 | version mineure (`1`) |
 | 2 | 1 | type de carte : `0` inconnu, `1` CYD, `2` Lilygo T4 v1.3, `3` Waveshare C6 1.47″, `4` Open Nextion ONX2432G028, `255` autre |
 | 3 | 1 | `n` : nombre de types de message acceptés dans *Feed* |
-| 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX) |
+| 4… | `n` | liste des types acceptés (ex. `01` pour GPS_FIX ; la CYD et l'ONX2432G028 : `01 02 04 05 06 07`) |
 
 Le téléphone n'envoie à une carte que les types qu'elle déclare. Une version **majeure** différente de celle que connaît l'appli → l'appli ne se connecte pas et le dit.
 
@@ -115,4 +175,15 @@ Même position, tout le reste inconnu :
 01 14 f0 ec 1e 1d d0 ea 66 01 ff ff ff ff 00 80 ff 00 00 00 00 00
 ```
 
-Ces deux vecteurs sont repris tels quels dans le test C++ et dans le test Kotlin de l'appli.
+v1.1 — DEST « Tour Eiffel » (même position) :
+
+```
+02 13 f0 ec 1e 1d d0 ea 66 01 54 6f 75 72 20 45 69 66 66 65 6c
+```
+
+PLACE 2ᵉ sur 3 « Boulot » : `04 10 01 03 f0 ec 1e 1d d0 ea 66 01 42 6f 75 6c 6f 74` ; liste vide : `04 02 00 00`.
+
+FILE_BEGIN n° 7, trace de 10 000 octets, CRC `cbf43926` (celui de « 123456789 »), « Loire » :
+`05 0f 07 01 10 27 00 00 26 39 f4 cb 4c 6f 69 72 65` ; FILE_DATA n° 7 à la position 16, « abc » : `06 08 07 10 00 00 00 61 62 63` ; FILE_END : `07 01 07` ; FILE_ACK « CRC faux » : `40 02 07 02`.
+
+Ces vecteurs sont repris tels quels dans le test C++ (`common/tools/ble_proto_test.cpp`) et dans le test Kotlin de l'appli.

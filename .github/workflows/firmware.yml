@@ -30,6 +30,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Logique commune (choix de la source de position)
         run: sh common/test/run.sh
+      - name: Protocole BLE (mêmes vecteurs que l'appli Android)
+        run: g++ -std=c++17 -Wall -Wextra -I common/src common/tools/ble_proto_test.cpp -o /tmp/ble_proto_test && /tmp/ble_proto_test
       - name: Logique de la T4 (téléphone, vitesse, boutons)
         run: sh Lilygo-T4/test/host/run.sh
 

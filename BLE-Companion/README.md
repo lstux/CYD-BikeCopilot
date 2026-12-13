@@ -11,7 +11,13 @@ C'est l'équivalent « Bluetooth » de SensorServer (qui passe par le Wi-Fi). Pe
 2. Un service de fond lit le GPS (1 point/s), cherche les cartes qui annoncent le service BikeCopilot, s'y connecte, puis leur écrit chaque position.
 3. L'écran montre le GPS courant et l'état de chaque carte (● prête, ◌ connexion, ○ perdue, ✕ incompatible).
 
-Rien n'est lu depuis les cartes pour l'instant (sauf *Device Info* à la connexion). Le sens carte → téléphone est réservé dans le protocole (caractéristique *Event*).
+### Lieux, destination et traces GPX (protocole v1.1)
+
+- **Partager un lieu** depuis Google Maps, OsmAnd, Organic Maps… (« Partager » → *Envoyer au compteur*) : l'appli trouve la position (elle suit les liens courts `maps.app.goo.gl`, et géocode l'adresse en dernier recours) puis propose **Y aller maintenant**, **Ajouter aux lieux** ou les deux.
+- **Lieux et traces** (bouton de l'écran principal) : la liste des lieux (16 au plus) est envoyée à chaque carte connectée, qui la propose dans sa liste « Destination ». *Y aller*, *▲* (ordre), *✕*.
+- **Traces GPX** : *Importer un GPX…* ou partager un fichier `.gpx` vers l'appli, puis *Envoyer* : la trace est copiée sur la carte SD de la carte (`/routes/`), vérifiée (CRC), puis suivie tout de suite.
+- Une destination ou une trace demandée alors qu'aucune carte n'est connectée est envoyée à la prochaine qui se connecte.
+- La carte répond aux envois de fichiers sur la caractéristique *Event* (FILE_ACK) ; l'état s'affiche sous chaque carte.
 
 ## Comment ça s'organise (le B.A.-BA d'un projet Android)
 
@@ -22,7 +28,11 @@ Rien n'est lu depuis les cartes pour l'instant (sauf *Device Info* à la connexi
 | `app/src/main/java/…/MainActivity.kt` | L'**écran** (une *Activity*). Elle ne travaille pas : elle démarre/arrête le service et affiche son état. |
 | `app/src/main/res/layout/activity_main.xml` | L'aspect de l'écran, en XML (bouton + trois zones de texte). |
 | `app/src/main/java/…/BridgeService.kt` | Le **pont** : un *service de premier plan* (il survit écran éteint, avec une notification permanente). Gère GPS, scan, connexions GATT, envois. |
-| `app/src/main/java/…/proto/BikeProto.kt` | Le **protocole** : UUID, encodage du message GPS, lecture de *Device Info*. Pur Kotlin, sans Android : testable sur PC. |
+| `app/src/main/java/…/proto/BikeProto.kt` | Le **protocole** : UUID, encodage des messages (position, destination, lieux, fichiers), lecture de *Device Info* et des réponses. Pur Kotlin, sans Android : testable sur PC. |
+| `app/src/main/java/…/proto/GeoParse.kt` | Trouver une position dans un partage (`geo:`, liens de cartes, coordonnées dans le texte). Pur Kotlin, testé. |
+| `app/src/main/java/…/PlaceResolver.kt` | Suit les liens courts et géocode les adresses (réseau). |
+| `app/src/main/java/…/Store.kt` | Lieux (préférences) et traces GPX importées (fichiers de l'appli). |
+| `app/src/main/java/…/PlacesActivity.kt`, `ShareActivity.kt` | Écran « Lieux et traces » ; écran qui reçoit les partages. |
 | `app/src/main/java/…/Bridge.kt` | Le pont entre service et écran : un `StateFlow` (variable observable) que l'écran écoute. |
 | `app/src/main/java/…/Permissions.kt` | Quelles permissions demander selon la version d'Android. |
 | `app/src/test/…/BikeProtoTest.kt` | Test du protocole (mêmes vecteurs que le test C++ de `common/`). |
@@ -51,4 +61,4 @@ L'appli gratuite **nRF Connect for Mobile** (sur un second téléphone) sait jou
 - Une seule connexion en cours d'établissement à la fois ; pas de nouvelle tentative si une connexion se bloque (Android la fait tomber de lui-même au bout d'une trentaine de secondes, puis le scan reprend).
 - Si le Bluetooth ou le GPS est coupé pendant le fonctionnement, rien n'est signalé : arrêter puis redémarrer.
 - Textes de l'interface en dur (français), pas d'icône d'appli, pas de thème personnalisé.
-- Les écritures sont « sans réponse » : on ne sait pas si la carte a bien reçu chaque position.
+- Les positions sont écrites « sans réponse » : on ne sait pas si la carte a bien reçu chaque position (le reste est écrit avec réponse).

@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
@@ -32,17 +33,26 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import io.github.lstux.blecompanion.proto.BikeProto
+import io.github.lstux.blecompanion.proto.GeoParse
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.CRC32
 
 /**
  * Le « pont » : un SERVICE DE PREMIER PLAN, c'est-à-dire un morceau de l'appli qui continue de tourner écran éteint,
  * à condition d'afficher une notification permanente.
  *
- * Il fait trois choses :
+ * Il fait quatre choses :
  *  1. écoute le GPS du téléphone (une position par seconde) ;
  *  2. scanne le BLE à la recherche de cartes qui annoncent le service BikeCopilot, et s'y connecte (une à la fois) ;
- *  3. à chaque position, écrit un message GPS_FIX dans la caractéristique Feed de chaque carte prête.
+ *  3. à chaque position, écrit un message GPS_FIX dans la caractéristique Feed de chaque carte prête ;
+ *  4. exécute les ordres des écrans (Bridge.commands) : destination, liste des lieux, envoi de traces GPX.
+ *     À la connexion d'une carte, il lui envoie aussi les lieux et la dernière destination demandée.
  *
  * Les permissions sont vérifiées par MainActivity avant le démarrage (d'où l'annotation ci-dessous).
  */
@@ -55,6 +65,8 @@ class BridgeService : Service() {
     private var running = false
     private var message = ""
     private var gpsText = "en attente du premier point GPS…"
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var transferId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null // service « démarré », pas « lié »
 
@@ -94,12 +106,14 @@ class BridgeService : Service() {
         scanner = adapter.bluetoothLeScanner
         scanner?.startScan(listOf(filter), settings, scanCallback)
 
+        scope.launch { Bridge.commands.collect { onCommand(it) } }
         publish()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         running = false
+        scope.cancel()
         locationManager?.removeUpdates(locationListener)
         try {
             scanner?.stopScan(scanCallback)
@@ -169,12 +183,37 @@ class BridgeService : Service() {
             utcSeconds = l.time / 1000, // l.time est en millisecondes UTC
         )
         val bytes = BikeProto.encodeGpsFix(fix)
-        links.values.forEach { if (it.state == LinkState.READY) it.send(bytes) }
+        links.values.forEach { if (it.state == LinkState.READY) it.sendGps(bytes) }
 
         gpsText = String.format(
             Locale.US, "%.5f, %.5f · %.1f km/h · ±%.0f m",
             l.latitude, l.longitude, if (l.hasSpeed()) l.speed * 3.6 else 0.0, if (l.hasAccuracy()) l.accuracy else 0f,
         )
+        publish()
+    }
+
+    // ---------------------------------------------------------------- ordres des écrans
+
+    private fun ready() = links.values.filter { it.state == LinkState.READY }
+
+    private fun onCommand(c: Command) {
+        when (c) {
+            is Command.GoTo -> {
+                Bridge.lastGoTo = c.place to SystemClock.elapsedRealtime()
+                ready().forEach { it.sendDest(c.place) }
+                message = if (ready().isEmpty()) "Destination gardée : envoyée dès qu'une carte se connecte" else ""
+            }
+            is Command.SyncPlaces -> ready().forEach { it.sendPlaces() }
+            is Command.SendRoute -> {
+                val f = Store.route(this, c.name)
+                if (!f.exists()) return
+                val bytes = f.readBytes()
+                val targets = ready().filter { it.acceptsFiles }
+                Bridge.pendingRoute = if (targets.isEmpty()) c.name else null
+                message = if (targets.isEmpty()) "Trace gardée : envoyée dès qu'une carte se connecte" else ""
+                targets.forEach { it.sendFile(c.name, bytes) }
+            }
+        }
         publish()
     }
 
@@ -216,8 +255,24 @@ class BridgeService : Service() {
         @Volatile private var detail = "connexion…"
         @Volatile private var mtu = 23 // valeur par défaut du BLE
         @Volatile private var feed: BluetoothGattCharacteristic? = null
+        @Volatile private var event: BluetoothGattCharacteristic? = null
         @Volatile private var sent = 0
         private var boardName = ""
+        private var info: BikeProto.DeviceInfo? = null
+        val acceptsFiles get() = info?.accepts(BikeProto.MSG_FILE_BEGIN) == true
+
+        // File d'écritures : le GATT d'Android n'accepte qu'une opération à la fois. Les positions passent devant
+        // (une seule en attente : la plus récente), le reste (destination, lieux, morceaux de fichier) dans l'ordre.
+        private inner class Op(val bytes: ByteArray?, val noResponse: Boolean, val kind: Int)
+        private val queue = ArrayDeque<Op>()
+        private val lock = Any()
+        @Volatile private var busySince = 0L
+        private var current: Op? = null
+        private var fileName = ""
+        private var fileId = -1
+        private var fileChunks = 0
+        private var fileDone = 0
+        private var lastStatus = ""
 
         fun toUi() = DeviceUi(device.address, name, state, detail)
 
@@ -233,6 +288,12 @@ class BridgeService : Service() {
                     detail = "déconnectée (code $status) — recherche…"
                 }
                 feed = null
+                event = null
+                synchronized(lock) {
+                    queue.clear()
+                    current = null
+                    busySince = 0
+                }
                 g.close()
             }
             publish()
@@ -257,6 +318,7 @@ class BridgeService : Service() {
                 reject(g, "service BikeCopilot incomplet")
             } else {
                 feed = feedChar
+                event = service.getCharacteristic(BikeProto.EVENT_UUID)
                 detail = "lecture de Device Info…"
                 if (!g.readCharacteristic(info)) reject(g, "lecture de Device Info impossible")
             }
@@ -281,10 +343,186 @@ class BridgeService : Service() {
                 mtu < BikeProto.MIN_MTU -> reject(g, "MTU trop petite ($mtu)")
                 else -> {
                     boardName = info.boardName
+                    this.info = info
                     state = LinkState.READY
                     detail = "prête · $boardName · MTU $mtu"
+                    onReady()
                 }
             }
+            publish()
+        }
+
+        /** Carte prête : abonnement à ses réponses, lieux, et destination demandée juste avant. */
+        private fun onReady() {
+            if (event != null) enqueue(Op(null, false, KIND_CCCD))
+            sendPlaces()
+            Bridge.lastGoTo?.let { (p, t) ->
+                if (SystemClock.elapsedRealtime() - t < 3 * 60_000) sendDest(p)
+            }
+            Bridge.pendingRoute?.let { name ->
+                val f = Store.route(this@BridgeService, name)
+                if (acceptsFiles && f.exists()) {
+                    Bridge.pendingRoute = null
+                    sendFile(name, f.readBytes())
+                }
+            }
+        }
+
+        fun sendDest(p: GeoParse.Place) {
+            if (info?.accepts(BikeProto.MSG_DEST) != true) return
+            enqueue(Op(BikeProto.encodeDest(p.lat, p.lon, p.name), false, KIND_MSG))
+            lastStatus = "destination « ${p.name} » envoyée"
+        }
+
+        fun sendPlaces() {
+            if (info?.accepts(BikeProto.MSG_PLACE) != true) return
+            val list = Store.places(this@BridgeService).take(Store.MAX_PLACES)
+            if (list.isEmpty()) enqueue(Op(BikeProto.encodePlace(0, 0, 0.0, 0.0, ""), false, KIND_MSG))
+            list.forEachIndexed { i, p -> enqueue(Op(BikeProto.encodePlace(i, list.size, p.lat, p.lon, p.name), false, KIND_MSG)) }
+        }
+
+        /** Envoie un fichier GPX : FILE_BEGIN, morceaux FILE_DATA, FILE_END (écritures avec réponse). */
+        fun sendFile(name: String, bytes: ByteArray) {
+            val id = (++transferId) and 0xFF
+            val crc = CRC32().apply { update(bytes) }.value
+            val chunk = BikeProto.fileChunkSize(mtu)
+            synchronized(lock) {
+                fileName = name
+                fileId = id
+                fileChunks = (bytes.size + chunk - 1) / chunk
+                fileDone = 0
+            }
+            enqueue(Op(BikeProto.encodeFileBegin(id, bytes.size, crc, name), false, KIND_MSG))
+            var off = 0
+            while (off < bytes.size) {
+                val n = minOf(chunk, bytes.size - off)
+                enqueue(Op(BikeProto.encodeFileData(id, off, bytes, off, n), false, KIND_FILE))
+                off += n
+            }
+            enqueue(Op(BikeProto.encodeFileEnd(id), false, KIND_MSG))
+            lastStatus = "trace « $name » : envoi…"
+            refreshDetail()
+        }
+
+        private fun refreshDetail() {
+            val progress = if (fileId >= 0 && fileChunks > 0 && fileDone < fileChunks) {
+                "trace « $fileName » : ${fileDone * 100 / fileChunks} %"
+            } else {
+                lastStatus
+            }
+            detail = "prête · $boardName · MTU $mtu · $sent positions" + if (progress.isNotEmpty()) "\n      $progress" else ""
+        }
+
+        private fun enqueue(op: Op) {
+            synchronized(lock) {
+                if (op.kind == KIND_GPS) {
+                    queue.removeAll { it.kind == KIND_GPS }
+                    queue.addFirst(op)
+                } else {
+                    queue.addLast(op)
+                }
+            }
+            pump()
+        }
+
+        /** Lance l'opération suivante si aucune n'est en cours. */
+        private fun pump() {
+            val g = gatt ?: return
+            val c = feed ?: return
+            val op: Op
+            synchronized(lock) {
+                val now = SystemClock.elapsedRealtime()
+                if (busySince != 0L && now - busySince < 3000) return // réponse attendue (3 s au plus)
+                op = queue.removeFirstOrNull() ?: run {
+                    busySince = 0
+                    current = null
+                    return
+                }
+                current = op
+                busySince = now
+            }
+            val ok = when (op.kind) {
+                KIND_CCCD -> subscribe(g)
+                else -> write(g, c, op.bytes!!, op.noResponse)
+            }
+            if (!ok) {
+                // pile occupée (cela arrive juste après une écriture sans réponse) : on réessaie un peu plus tard
+                synchronized(lock) {
+                    queue.addFirst(op)
+                    busySince = 0
+                    current = null
+                }
+                handler.postDelayed({ pump() }, 30)
+            }
+        }
+
+        private fun write(g: BluetoothGatt, c: BluetoothGattCharacteristic, message: ByteArray, noResponse: Boolean): Boolean {
+            val type = if (noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                g.writeCharacteristic(c, message, type) == BluetoothStatusCodes.SUCCESS
+            } else {
+                legacyWrite(g, c, message, type)
+            }
+        }
+
+        private fun subscribe(g: BluetoothGatt): Boolean {
+            val ev = event ?: return false
+            g.setCharacteristicNotification(ev, true)
+            val d = ev.getDescriptor(BikeProto.CCCD_UUID) ?: return false
+            val v = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                g.writeDescriptor(d, v) == BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                d.value = v
+                @Suppress("DEPRECATION")
+                g.writeDescriptor(d)
+            }
+        }
+
+        // Fin d'une opération : on passe à la suivante.
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            val op = synchronized(lock) {
+                val o = current
+                current = null
+                busySince = 0
+                o
+            }
+            if (op?.kind == KIND_GPS && status == BluetoothGatt.GATT_SUCCESS) sent++
+            if (op?.kind == KIND_FILE) {
+                synchronized(lock) { fileDone++ }
+                if (fileDone % 20 == 0) {
+                    refreshDetail()
+                    publish()
+                }
+            }
+            pump()
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            synchronized(lock) {
+                current = null
+                busySince = 0
+            }
+            pump()
+        }
+
+        // Réponses de la carte (Event). Android 13+ : valeur fournie ; avant : dans la caractéristique.
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) =
+            onEvent(value)
+
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) =
+            onEvent(c.value ?: ByteArray(0))
+
+        private fun onEvent(v: ByteArray) {
+            val ack = BikeProto.parseFileAck(v) ?: return
+            if (ack.id == fileId) {
+                lastStatus = "trace « $fileName » : ${BikeProto.fileStatusText(ack.status)}"
+                fileChunks = 0
+                fileId = -1
+            }
+            refreshDetail()
             publish()
         }
 
@@ -295,27 +533,16 @@ class BridgeService : Service() {
             g.disconnect() // onConnectionStateChange fermera la connexion
         }
 
-        fun send(message: ByteArray) {
-            val g = gatt ?: return
-            val c = feed ?: return
-            // « Write without response » : pas d'accusé de réception, donc rapide et sans file d'attente à gérer.
-            // Une position manquée n'est pas grave : la suivante arrive une seconde plus tard.
-            val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                g.writeCharacteristic(c, message, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) ==
-                    BluetoothStatusCodes.SUCCESS
-            } else {
-                legacyWrite(g, c, message)
-            }
-            if (ok) {
-                sent++
-                detail = "prête · $boardName · MTU $mtu · $sent positions envoyées"
-            }
+        /** Position GPS : sans réponse, une seule en attente (la plus récente). */
+        fun sendGps(message: ByteArray) {
+            enqueue(Op(message, true, KIND_GPS))
+            if (fileId < 0) refreshDetail()
         }
 
         // Avant Android 13 : on dépose la valeur dans la caractéristique puis on demande l'écriture.
         @Suppress("DEPRECATION")
-        private fun legacyWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, message: ByteArray): Boolean {
-            c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        private fun legacyWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, message: ByteArray, type: Int): Boolean {
+            c.writeType = type
             c.value = message
             return g.writeCharacteristic(c)
         }
@@ -327,6 +554,15 @@ class BridgeService : Service() {
             }
             gatt = null
         }
+    }
+
+    private val handler = android.os.Handler(Looper.getMainLooper())
+
+    private companion object {
+        const val KIND_GPS = 0
+        const val KIND_MSG = 1
+        const val KIND_FILE = 2
+        const val KIND_CCCD = 3
     }
 
     private fun publish() {

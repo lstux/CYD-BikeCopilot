@@ -8,6 +8,9 @@
 enum MapTheme { MT_AUTO, MT_DARK, MT_LIGHT };
 
 // Source de la position : voir possrc.h (PM_AUTO = GPS de la carte, sinon téléphone)
+#ifndef GPX_PATH
+#define GPX_PATH "/route.gpx"
+#endif
 #ifndef POS_MODE_DEFAULT
 #define POS_MODE_DEFAULT 0
 #endif
@@ -24,6 +27,8 @@ struct Settings {
   int destMode = DM_AUTO;         // choix de la destination (automatique par défaut)
   bool pointOk = false;           // point choisi sur la carte ou fin de trajet
   double pointLat = 0, pointLon = 0;
+  char pointName[33] = "";        // nom du point (destination envoyée par le téléphone), vide sinon
+  char routePath[48] = GPX_PATH;  // trace GPX suivie (fin de la trace = destination « trace »)
   int mapTheme = MT_DARK;         // thème de la carte (tuiles tiles_dark / tiles_light)
   int posMode = POS_MODE_DEFAULT; // source de la position : 0 auto, 1 GPS, 2 téléphone (possrc.h)
 
@@ -42,6 +47,8 @@ struct Settings {
     pointLon = p.getDouble("plon", 0);
     mapTheme = p.getInt("mtheme", MT_DARK);
     posMode = p.getInt("pmode", POS_MODE_DEFAULT);
+    p.getString("pname", pointName, sizeof(pointName));
+    if (p.isKey("route")) p.getString("route", routePath, sizeof(routePath));
     p.end();
     if (tz < -12 || tz > 14) tz = TZ_OFFSET_H;
     if (gaugeMin < 5 || gaugeMin > 30 || gaugeMin % 5) gaugeMin = GAUGE_MIN_MAX;
@@ -65,6 +72,8 @@ struct Settings {
     p.putDouble("plon", pointLon);
     p.putInt("mtheme", mapTheme);
     p.putInt("pmode", posMode);
+    p.putString("pname", pointName);
+    p.putString("route", routePath);
     p.end();
   }
 };

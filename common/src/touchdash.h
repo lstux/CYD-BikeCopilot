@@ -36,6 +36,9 @@
 #include "touch.h"
 #include "settings.h"
 #include "trips.h"
+#include "places.h"
+#include "routes.h"
+#include "destlist.h"
 
 #ifndef TFT_ROTATION
 #define TFT_ROTATION 1
@@ -107,7 +110,10 @@ static void pollGps() {
 
 // Le Bluetooth ne démarre que si le téléphone peut servir (Auto ou Tél.) : sans lui, plus de mémoire libre.
 static void startPhoneLinkIfNeeded() {
-  if (cfg.posMode != PM_GPS) bleLinkBegin(BLE_NAME_PREFIX, BLE_BOARD_ID);
+  // position, destination, lieux et traces GPX (protocole v1.1)
+  static const uint8_t accepted[] = {BLE_MSG_GPS_FIX, BLE_MSG_DEST, BLE_MSG_PLACE, BLE_MSG_FILE_BEGIN, BLE_MSG_FILE_DATA,
+                                     BLE_MSG_FILE_END};
+  if (cfg.posMode != PM_GPS) bleLinkBegin(BLE_NAME_PREFIX, BLE_BOARD_ID, accepted, sizeof(accepted));
 }
 
 // Barres et texte de la barre d'état selon la source retenue
@@ -182,12 +188,13 @@ static void updateDestination() {
   else destValid = false;
 }
 
-static void chooseDest(int mode, double la = 0, double lo = 0) {
+static void chooseDest(int mode, double la = 0, double lo = 0, const char *name = "") {
   cfg.destMode = mode;
   if (mode == DM_POINT) {
     cfg.pointOk = true;
     cfg.pointLat = la;
     cfg.pointLon = lo;
+    snprintf(cfg.pointName, sizeof(cfg.pointName), "%s", name ? name : "");
   }
   cfg.save();
   updateDestination();
@@ -261,34 +268,170 @@ static void updatePosNote() {
   }
 }
 
-// --- Menu « Destination » (page Direction) ----------------------------------------------------
-static void openDestMenu() {
+// --- Liste « Destination » (page Direction) ---------------------------------------------------
+static pg_dest::List destList;
+
+static const char *routeLabel(const char *path) {  // « /routes/Loire.gpx » -> « Loire »
+  static char b[40];
+  const char *base = strrchr(path, '/');
+  snprintf(b, sizeof(b), "%s", base ? base + 1 : path);
+  size_t l = strlen(b);
+  if (l > 4 && strcasecmp(b + l - 4, ".gpx") == 0) b[l - 4] = 0;
+  return b;
+}
+
+// Nom de la destination actuelle, pour l'en-tête de la liste
+static const char *destCurrentName() {
+  switch (cfg.destMode) {
+    case DM_HOME: return "domicile";
+    case DM_TRACK: return routeLabel(cfg.routePath);
+    case DM_POINT: return cfg.pointName[0] ? cfg.pointName : "point choisi";
+    default: return "automatique";
+  }
+}
+
+static void buildDestList() {
+  using namespace pg_dest;
+  List &l = destList;
+  l.n = 0;
   if (sdOk) histN = indexLoad(hist, HIST_MAX);
-  pg_compass::DestMenuState st;
-  st.active = cfg.destMode == DM_POINT ? -1 : cfg.destMode;
-  st.en[0] = true;
-  st.en[1] = cfg.homeOk;
-  st.en[2] = track.valid();
-  st.en[3] = histN > 0;
-  static const char *names[4] = {"auto", "domicile", "trace GPX", "point choisi"};
-  st.cur = names[cfg.destMode];
-  pg_compass::drawDestMenu(scr(), st);
+  l.add(K_AUTO, "Automatique").active = cfg.destMode == DM_AUTO;
+  Entry &h = l.add(K_HOME, "Domicile", cfg.homeOk ? "" : "non défini");
+  h.enabled = cfg.homeOk;
+  h.active = cfg.destMode == DM_HOME;
+  l.add(K_LASTTRIP, "Fin du dernier trajet").enabled = histN > 0;
+  bool pointInPlaces = false;
+  if (places::n) {
+    l.add(K_SECTION, "LIEUX DU TÉLÉPHONE");
+    for (int i = 0; i < places::n; i++) {
+      const Place &pl = places::list[i];
+      Entry &e = l.add(K_PLACE, pl.name, "", i);
+      e.active = cfg.destMode == DM_POINT && fabs(cfg.pointLat - pl.lat) < 1e-6 && fabs(cfg.pointLon - pl.lon) < 1e-6;
+      pointInPlaces |= e.active;
+    }
+  }
+  if (cfg.destMode == DM_POINT && cfg.pointOk && !pointInPlaces) {  // point reçu ou choisi sur la carte
+    Entry &e = l.add(K_POINT, cfg.pointName[0] ? cfg.pointName : "Point choisi", "point");
+    e.active = true;
+  }
+  bool legacy = sdOk && SDFS.exists(GPX_PATH);
+  if (routes::n || legacy) {
+    l.add(K_SECTION, "TRACES GPX");
+    if (legacy) l.add(K_ROUTE, routeLabel(GPX_PATH), "SD", -1).active = cfg.destMode == DM_TRACK && strcmp(cfg.routePath, GPX_PATH) == 0;
+    for (int i = 0; i < routes::n; i++) {
+      char pth[64];
+      routes::path(routes::names[i], pth, sizeof(pth));
+      l.add(K_ROUTE, routes::names[i], "", i).active = cfg.destMode == DM_TRACK && strcmp(cfg.routePath, pth) == 0;
+    }
+  }
+  // la ligne active visible dès l'ouverture
+  l.top = 0;
+  l.acc = 0;
+  for (int i = 0; i < l.n; i++)
+    if (l.e[i].active && i >= VISIBLE) l.top = (i - VISIBLE + 1 < l.n - VISIBLE) ? i - VISIBLE + 1 : l.n - VISIBLE;
+}
+
+static void openDestMenu() {
+  buildDestList();
+  pg_dest::draw(scr(), destList, destCurrentName());
   destMenuOpen = true;
 }
 
-static void applyDestMenu(int r) {
-  switch (r) {
-    case 0: chooseDest(DM_AUTO); break;
-    case 1: if (cfg.homeOk) chooseDest(DM_HOME); break;
-    case 2: if (track.valid()) chooseDest(DM_TRACK); break;
-    case 3:
+// Suit une trace GPX : elle devient la trace de la carte et sa fin la destination
+static bool selectRoute(const char *path) {
+  if (!sdOk || !track.load(path)) return false;
+  snprintf(cfg.routePath, sizeof(cfg.routePath), "%s", path);
+  chooseDest(DM_TRACK);
+  mapForce = true;
+  Serial.printf("Trace suivie : %s (%d points)\n", path, track.count());
+  return true;
+}
+
+static void applyDestEntry(const pg_dest::Entry &e) {
+  using namespace pg_dest;
+  switch (e.kind) {
+    case K_AUTO: chooseDest(DM_AUTO); break;
+    case K_HOME: if (cfg.homeOk) chooseDest(DM_HOME); break;
+    case K_LASTTRIP:
       if (histN > 0) {  // fin du dernier trajet enregistré
         char p[64];
         double la, lo;
         tripPath(hist[histN - 1].name, p, sizeof(p));
-        if (tripLastPoint(p, la, lo)) chooseDest(DM_POINT, la, lo);
+        if (tripLastPoint(p, la, lo)) chooseDest(DM_POINT, la, lo, "fin du dernier trajet");
       }
       break;
+    case K_PLACE: {
+      const Place &pl = places::list[e.index];
+      chooseDest(DM_POINT, pl.lat, pl.lon, pl.name);
+      break;
+    }
+    case K_POINT: chooseDest(DM_POINT, cfg.pointLat, cfg.pointLon, cfg.pointName); break;
+    case K_ROUTE: {
+      char pth[64];
+      if (e.index < 0) snprintf(pth, sizeof(pth), "%s", GPX_PATH);
+      else routes::path(routes::names[e.index], pth, sizeof(pth));
+      selectRoute(pth);
+      break;
+    }
+  }
+}
+
+// --- Messages du téléphone (protocole v1.1) : destination, lieux, traces GPX ---
+static void gotoPage(int p);
+
+static void handlePhoneMessages() {
+  BleMsg m;
+  int guard = 0;
+  while (guard++ < 8 && bleLinkPollMsg(m)) {  // quelques messages par tour : l'écran reste fluide
+    if (m.len < 2 || m.data[1] > m.len - 2) continue;
+    const uint8_t *p = m.data + 2;
+    size_t n = m.data[1];
+    switch (m.data[0]) {
+      case BLE_MSG_DEST: {
+        BleDest d;
+        if (!bleParseDest(p, n, d)) break;
+        chooseDest(DM_POINT, d.lat, d.lon, d.name[0] ? d.name : "point du téléphone");
+        Serial.printf("[ble] destination : %s\n", cfg.pointName);
+        gotoPage(1);  // page Direction : on voit tout de suite la distance et le cap
+        break;
+      }
+      case BLE_MSG_PLACE: {
+        BlePlace pl;
+        if (bleParsePlace(p, n, pl) && places::receive(pl) && destMenuOpen) openDestMenu();
+        break;
+      }
+      case BLE_MSG_FILE_BEGIN: {
+        BleFileBegin b;
+        if (!bleParseFileBegin(p, n, b)) break;
+        int st = routes::begin(b, sdOk);
+        if (st >= 0) {
+          uint8_t ack[4];
+          bleLinkNotify(ack, bleBuildFileAck(ack, b.id, (uint8_t)st));
+        }
+        break;
+      }
+      case BLE_MSG_FILE_DATA: {
+        uint8_t id;
+        uint32_t off;
+        const uint8_t *d;
+        size_t dn;
+        if (bleParseFileData(p, n, id, off, d, dn)) routes::data(id, off, d, dn);
+        break;
+      }
+      case BLE_MSG_FILE_END: {
+        if (n < 1) break;
+        char name[BLE_NAME_MAX + 1];
+        int st = routes::end(p[0], name, sizeof(name));
+        uint8_t ack[4];
+        bleLinkNotify(ack, bleBuildFileAck(ack, p[0], (uint8_t)st));
+        if (st == BLE_FILE_OK) {  // nouvelle trace : suivie tout de suite, affichée sur la carte
+          char pth[64];
+          routes::path(name, pth, sizeof(pth));
+          if (selectRoute(pth)) gotoPage(2);
+        }
+        break;
+      }
+    }
   }
 }
 
@@ -659,6 +802,10 @@ static void handleTouch() {
   TouchEvent e = touch.poll(millis());
   if (e == TE_NONE) return;
   if (e == TE_DRAG) {
+    if (destMenuOpen) {
+      if (pg_dest::drag(destList, touch.dy)) pg_dest::drawRows(scr(), destList);
+      return;
+    }
     if (page == 2) {
       mapPopOpen = false;
       mapDrag(touch.dx, touch.dy);
@@ -669,13 +816,13 @@ static void handleTouch() {
     }
     return;
   }
-  if (destMenuOpen) {  // menu Destination : une ligne le valide, tout autre toucher le ferme
+  if (destMenuOpen) {  // liste Destination : une ligne la valide, « Fermer » la ferme, glisser fait défiler
     if (e == TE_TAP) {
-      int r = pg_compass::destMenuHit(touch.x, touch.y);
+      int r = pg_dest::hit(destList, touch.x, touch.y);
       if (r != -2) {
         destMenuOpen = false;
         pageDirty = true;
-        if (r >= 0) applyDestMenu(r);
+        if (r >= 0) applyDestEntry(destList.e[r]);
       }
     }
     return;
@@ -870,6 +1017,14 @@ static void enterPage() {
   pageDirty = false;
 }
 
+static void gotoPage(int p) {
+  destMenuOpen = false;
+  mapPopOpen = false;
+  modalReset = false;
+  page = p;
+  enterPage();
+}
+
 static float currentKmh() {
   return speedKmh;
 }
@@ -932,7 +1087,9 @@ void setup() {
 
   sdOk = boardSdBegin();
   Serial.printf("Carte SD : %s\n", sdOk ? "OK" : "absente");
-  if (sdOk && track.load(GPX_PATH)) {
+  places::load();
+  if (sdOk) routes::scan();
+  if (sdOk && (track.load(cfg.routePath) || track.load(GPX_PATH))) {
     Serial.printf("Trace GPX : %d points, %.1f km\n", track.count(), track.totalM() / 1000.0f);
   }
   updateDestination();
@@ -973,6 +1130,7 @@ void loop() {
     compass.update();
   }
   handleButton();
+  handlePhoneMessages();
 #ifdef BOARD_HAS_OTA
   fwup::tick(millis());
   if (page == 5) sys::loop();

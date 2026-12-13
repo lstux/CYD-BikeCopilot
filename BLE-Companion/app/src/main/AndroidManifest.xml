@@ -21,6 +21,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Internet : suivre les liens courts partagés (maps.app.goo.gl…) et chercher une adresse (géocodeur). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- L'appli n'a aucun sens sans BLE : le Play Store (ou l'installation) l'écartera des téléphones qui n'en ont pas. -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
 
@@ -35,6 +38,43 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".PlacesActivity"
+            android:exported="false" />
+
+        <!-- Partager vers BLE-Companion : un lieu (texte, lien, geo:) ou une trace GPX -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="Envoyer au compteur">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/gpx" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/xml" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="geo" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/gpx+xml" />
             </intent-filter>
         </activity>
 

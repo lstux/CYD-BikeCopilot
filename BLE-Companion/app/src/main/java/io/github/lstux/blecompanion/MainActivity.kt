@@ -52,6 +52,8 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
+        findViewById<Button>(R.id.placesButton).setOnClickListener { PlacesActivity.open(this) }
+
         toggle.setOnClickListener {
             when {
                 Bridge.state.value.running -> stopService(Intent(this, BridgeService::class.java))

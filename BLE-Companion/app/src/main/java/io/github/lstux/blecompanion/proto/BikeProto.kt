@@ -17,10 +17,21 @@ object BikeProto {
     val SERVICE_UUID: UUID = UUID.fromString("0a2b0001-ec15-422d-8e42-7dfd3f9bff50")
     val INFO_UUID: UUID = UUID.fromString("0a2b0002-ec15-422d-8e42-7dfd3f9bff50")
     val FEED_UUID: UUID = UUID.fromString("0a2b0003-ec15-422d-8e42-7dfd3f9bff50")
-    val EVENT_UUID: UUID = UUID.fromString("0a2b0004-ec15-422d-8e42-7dfd3f9bff50") // réservé, inutilisé en v1
+    val EVENT_UUID: UUID = UUID.fromString("0a2b0004-ec15-422d-8e42-7dfd3f9bff50") // notifications de la carte
+    /** Descripteur standard qui active les notifications d'une caractéristique. */
+    val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     const val MAJOR = 1
     const val MSG_GPS_FIX = 0x01
+    const val MSG_DEST = 0x02
+    const val MSG_PLACE = 0x04
+    const val MSG_FILE_BEGIN = 0x05
+    const val MSG_FILE_DATA = 0x06
+    const val MSG_FILE_END = 0x07
+    const val EVT_FILE_ACK = 0x40
+    const val FILE_ROUTE = 1
+    const val NAME_MAX = 32          // octets UTF-8 d'un nom
+    const val FILE_MAX = 1024 * 1024 // 1 Mo, comme BLE_FILE_MAX côté carte
 
     /** MTU demandée à la connexion, et minimum acceptable (22 octets de message + 3 d'en-tête ATT). */
     const val REQUESTED_MTU = 247
@@ -90,5 +101,73 @@ object BikeProto {
         if (v.size < 4 + n) return null
         val feeds = (0 until n).map { v[4 + it].toInt() and 0xFF }.toSet()
         return DeviceInfo(v[0].toInt() and 0xFF, v[1].toInt() and 0xFF, v[2].toInt() and 0xFF, feeds)
+    }
+
+    // ------------------------------------------------------------ v1.1 : destinations, lieux, fichiers
+
+    /** Nom en UTF-8, coupé à [max] octets sans couper un caractère. */
+    fun nameBytes(name: String, max: Int = NAME_MAX): ByteArray {
+        val b = name.replace(Regex("[\\r\\n\\t]+"), " ").trim().toByteArray(Charsets.UTF_8)
+        if (b.size <= max) return b
+        var n = max
+        while (n > 0 && (b[n].toInt() and 0xC0) == 0x80) n-- // b[n] est la suite d'un caractère : on recule
+        return b.copyOf(n)
+    }
+
+    private fun message(type: Int, payload: ByteArray): ByteArray {
+        require(payload.size <= 255) { "message trop long" }
+        return byteArrayOf(type.toByte(), payload.size.toByte()) + payload
+    }
+
+    private fun latLon(lat: Double, lon: Double): ByteArray =
+        ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt((lat * 1e7).roundToLong().toInt())
+            .putInt((lon * 1e7).roundToLong().toInt())
+            .array()
+
+    /** DEST : aller à ce point. */
+    fun encodeDest(lat: Double, lon: Double, name: String): ByteArray =
+        message(MSG_DEST, latLon(lat, lon) + nameBytes(name))
+
+    /** PLACE : un lieu de la liste ([index] sur [count]). count = 0 : liste vide. */
+    fun encodePlace(index: Int, count: Int, lat: Double, lon: Double, name: String): ByteArray =
+        if (count == 0) message(MSG_PLACE, byteArrayOf(0, 0))
+        else message(MSG_PLACE, byteArrayOf(index.toByte(), count.toByte()) + latLon(lat, lon) + nameBytes(name))
+
+    /** FILE_BEGIN : numéro, nature, taille, CRC-32 (java.util.zip.CRC32), nom. */
+    fun encodeFileBegin(id: Int, size: Int, crc: Long, name: String, kind: Int = FILE_ROUTE): ByteArray {
+        val b = ByteBuffer.allocate(10).order(ByteOrder.LITTLE_ENDIAN)
+        b.put(id.toByte()).put(kind.toByte()).putInt(size).putInt((crc and 0xFFFFFFFFL).toInt())
+        return message(MSG_FILE_BEGIN, b.array() + nameBytes(name))
+    }
+
+    /** Octets de fichier par message FILE_DATA pour une MTU donnée (en-tête ATT 3 + message 2 + numéro et position 5). */
+    fun fileChunkSize(mtu: Int): Int = (mtu - 3 - 2 - 5).coerceIn(10, 240)
+
+    fun encodeFileData(id: Int, offset: Int, data: ByteArray, from: Int, len: Int): ByteArray {
+        val b = ByteBuffer.allocate(5 + len).order(ByteOrder.LITTLE_ENDIAN)
+        b.put(id.toByte()).putInt(offset).put(data, from, len)
+        return message(MSG_FILE_DATA, b.array())
+    }
+
+    fun encodeFileEnd(id: Int): ByteArray = message(MSG_FILE_END, byteArrayOf(id.toByte()))
+
+    /** Réponse de la carte à un fichier. status : 0 reçu, sinon voir [fileStatusText]. */
+    class FileAck(val id: Int, val status: Int)
+
+    /** Message reçu sur Event ; `null` si ce n'est pas un FILE_ACK complet. */
+    fun parseFileAck(v: ByteArray): FileAck? {
+        if (v.size < 4 || (v[0].toInt() and 0xFF) != EVT_FILE_ACK || (v[1].toInt() and 0xFF) < 2) return null
+        return FileAck(v[2].toInt() and 0xFF, v[3].toInt() and 0xFF)
+    }
+
+    fun fileStatusText(status: Int): String = when (status) {
+        0 -> "reçue"
+        1 -> "pas de carte SD"
+        2 -> "contenu abîmé (CRC)"
+        3 -> "écriture impossible"
+        4 -> "fichier trop gros"
+        5 -> "transfert interrompu"
+        else -> "erreur $status"
     }
 }

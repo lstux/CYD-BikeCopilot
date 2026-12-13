@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "ble_proto.h"
 
@@ -114,7 +115,47 @@ int main() {
     uint8_t buf[8];
     const uint8_t types[] = {BLE_MSG_GPS_FIX};
     const size_t n = bleBuildDeviceInfo(buf, BLE_BOARD_LILYGO_T4, types, 1);
-    CHECK(n == 5 && buf[0] == 1 && buf[1] == 0 && buf[2] == 2 && buf[3] == 1 && buf[4] == 1);
+    CHECK(n == 5 && buf[0] == 1 && buf[1] == 1 && buf[2] == 2 && buf[3] == 1 && buf[4] == 1);
+  }
+  // v1.1 : DEST (vecteur de PROTOCOL.md)
+  {
+    const uint8_t dest[] = {0x02, 0x13, 0xf0, 0xec, 0x1e, 0x1d, 0xd0, 0xea, 0x66, 0x01,
+                            'T', 'o', 'u', 'r', ' ', 'E', 'i', 'f', 'f', 'e', 'l'};
+    BleDest d;
+    CHECK(bleParseDest(dest + 2, dest[1], d) && near(d.lat, 48.8566) && near(d.lon, 2.3522) && strcmp(d.name, "Tour Eiffel") == 0);
+    CHECK(bleParseDest(dest + 2, 8, d) && d.name[0] == 0);  // sans nom
+    CHECK(!bleParseDest(dest + 2, 7, d));
+    // nom trop long : coupé sans casser un caractère accentué (é = 2 octets)
+    uint8_t lng[8 + 40];
+    memcpy(lng, dest + 2, 8);
+    for (int i = 0; i < 40; i += 2) { lng[8 + i] = 0xC3; lng[9 + i] = 0xA9; }
+    CHECK(bleParseDest(lng, sizeof lng, d) && strlen(d.name) == 32);
+  }
+  // PLACE
+  {
+    const uint8_t pl[] = {0x01, 0x03, 0xf0, 0xec, 0x1e, 0x1d, 0xd0, 0xea, 0x66, 0x01, 'B', 'o', 'u', 'l', 'o', 't'};
+    BlePlace p;
+    CHECK(bleParsePlace(pl, sizeof pl, p) && p.index == 1 && p.count == 3 && strcmp(p.dest.name, "Boulot") == 0);
+    const uint8_t clr[] = {0x00, 0x00};
+    CHECK(bleParsePlace(clr, 2, p) && p.count == 0);
+    const uint8_t bad[] = {0x03, 0x03, 0, 0, 0, 0, 0, 0, 0, 0};
+    CHECK(!bleParsePlace(bad, sizeof bad, p));
+  }
+  // FILE_BEGIN / FILE_DATA / FILE_ACK / CRC-32
+  {
+    const uint8_t fb[] = {0x07, 0x01, 0x10, 0x27, 0x00, 0x00, 0x26, 0x39, 0xf4, 0xcb,
+                          'L', 'o', 'i', 'r', 'e', ' ', 0xC3, 0xA0, ' ', 'v', 0xC3, 0xA9, 'l', 'o', '.', 'G', 'P', 'X'};
+    BleFileBegin f;
+    CHECK(bleParseFileBegin(fb, sizeof fb, f) && f.id == 7 && f.kind == BLE_FILE_ROUTE && f.size == 10000 && f.crc == 0xCBF43926u);
+    CHECK(strcmp(f.name, "Loire___v_lo") == 0);
+    const uint8_t fd[] = {0x07, 0x10, 0x00, 0x00, 0x00, 'a', 'b', 'c'};
+    uint8_t id; uint32_t off; const uint8_t* data; size_t n;
+    CHECK(bleParseFileData(fd, sizeof fd, id, off, data, n) && id == 7 && off == 16 && n == 3 && data[0] == 'a');
+    uint8_t ack[4];
+    CHECK(bleBuildFileAck(ack, 7, BLE_FILE_BAD_CRC) == 4 && ack[0] == 0x40 && ack[1] == 2 && ack[2] == 7 && ack[3] == 2);
+    const uint8_t s[] = "123456789";
+    CHECK(bleCrc32(0, s, 9) == 0xCBF43926u);
+    CHECK(bleCrc32(bleCrc32(0, s, 4), s + 4, 5) == 0xCBF43926u);  // par morceaux
   }
   printf(fails ? "%d échec(s)\n" : "OK\n", fails);
   return fails ? 1 : 0;

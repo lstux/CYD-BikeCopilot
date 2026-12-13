@@ -93,3 +93,12 @@ ONX2432G028/
 Mise à jour : `common/src/syspage.h` (page Système), `wifinet.h` (Wi-Fi à la demande, portail), `fwupdate.h` (téléchargement, retour arrière), `rootcas.h` (autorités HTTPS).
 
 Tout le reste est dans [`common/`](../common/README.md) : tableau de bord, pages, GPS (`gpsport.h`), Bluetooth (`blelink.h`), choix de la source (`possrc.h`).
+
+## Destinations et traces depuis le téléphone
+
+Avec l'appli [BLE-Companion](../BLE-Companion/README.md) (protocole v1.1) :
+- **Destination** : partager un lieu depuis Google Maps (ou autre) vers l'appli → *Y aller* : la carte affiche la page Direction vers ce lieu.
+- **Lieux** : la liste de l'appli est copiée dans la carte et reste disponible sans téléphone.
+- **Traces GPX** : envoyées sur la carte SD (`/routes/`), suivies tout de suite (page Carte).
+- Page Direction → case **DEST** : liste *Destination* (automatique, domicile, fin du dernier trajet, lieux du téléphone, traces de `/routes/` et `/route.gpx`). Glisser pour faire défiler, toucher pour choisir.
+

@@ -53,4 +53,49 @@ class BikeProtoTest {
         assertNull(BikeProto.parseDeviceInfo(hex("01 00 02")))       // trop court
         assertNull(BikeProto.parseDeviceInfo(hex("01 00 02 02 01"))) // annonce 2 types, un seul présent
     }
+
+    // ------------------------------------------------------------ v1.1 (mêmes vecteurs que ble_proto_test.cpp)
+
+    @Test
+    fun destination() {
+        assertArrayEquals(
+            hex("02 13 f0 ec 1e 1d d0 ea 66 01 54 6f 75 72 20 45 69 66 66 65 6c"),
+            BikeProto.encodeDest(48.8566, 2.3522, "Tour Eiffel"),
+        )
+    }
+
+    @Test
+    fun nomCoupeSansCasserUnCaractere() {
+        val b = BikeProto.nameBytes("é".repeat(20)) // 40 octets
+        assertEquals(32, b.size)
+        assertEquals("é".repeat(16), String(b, Charsets.UTF_8))
+        assertEquals(31, BikeProto.nameBytes("a" + "é".repeat(20)).size) // pas de demi-caractère
+        assertEquals("A B", String(BikeProto.nameBytes("A\nB"), Charsets.UTF_8))
+    }
+
+    @Test
+    fun lieux() {
+        assertArrayEquals(
+            hex("04 10 01 03 f0 ec 1e 1d d0 ea 66 01 42 6f 75 6c 6f 74"),
+            BikeProto.encodePlace(1, 3, 48.8566, 2.3522, "Boulot"),
+        )
+        assertArrayEquals(hex("04 02 00 00"), BikeProto.encodePlace(0, 0, 0.0, 0.0, ""))
+    }
+
+    @Test
+    fun fichier() {
+        val crc = java.util.zip.CRC32().apply { update("123456789".toByteArray()) }.value
+        assertEquals(0xCBF43926L, crc)
+        val begin = BikeProto.encodeFileBegin(7, 10000, crc, "Loire")
+        assertArrayEquals(hex("05 0f 07 01 10 27 00 00 26 39 f4 cb 4c 6f 69 72 65"), begin)
+        val data = "abc".toByteArray()
+        assertArrayEquals(hex("06 08 07 10 00 00 00 61 62 63"), BikeProto.encodeFileData(7, 16, data, 0, 3))
+        assertArrayEquals(hex("07 01 07"), BikeProto.encodeFileEnd(7))
+        assertEquals(237, BikeProto.fileChunkSize(247))
+        val ack = BikeProto.parseFileAck(hex("40 02 07 02"))
+        assertNotNull(ack)
+        assertEquals(7, ack!!.id)
+        assertEquals(2, ack.status)
+        assertNull(BikeProto.parseFileAck(hex("41 02 07 02")))
+    }
 }

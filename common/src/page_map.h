@@ -49,6 +49,7 @@ struct MapView {
   bool light = false;       // tuiles du thème clair : couleurs de ce qui est dessiné directement sur la carte
   int src = 0, popX = 0, popY = 0;
   const char *srcName = "";
+  const char *note = "";    // pas de fond de carte : explication (tuiles absentes)
 };
 
 // Distance en deux morceaux (valeur, unité)
@@ -237,6 +238,13 @@ static void drawMapOverlay(TFT_eSprite &band, int by, const MapView &v, int zoom
     vline(S, 8 + v.scalePx - 1, 170, 7, inkTxt);
     text(S, FONT_S11, 8 + v.scalePx + 5, 177, v.scaleTxt, inkTxt);
     text(S, FONT_M9, 314, 177, "© OpenStreetMap", inkSec, AL_R);
+  }
+
+  // Pas de fond de carte : petite étiquette au milieu
+  if (v.note && v.note[0] && inBand(by, 102, 122)) {
+    int w = textWidth(FONT_S11, v.note) + 20;
+    roundRect(S, 160 - w / 2, 103, w, 18, 9, col::CARD);
+    text(withBg(S, col::CARD), FONT_S11, 160, 116, v.note, col::AMBER, AL_C);
   }
 
   // Carte du bas : prochain virage, distance restante, arrivée

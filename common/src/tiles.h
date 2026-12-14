@@ -24,6 +24,12 @@ class TileCache {
   }
   const char *dir() const { return dir_; }
 
+  // La tuile existe-t-elle ? (l'ouvre au passage : elle servira au dessin)
+  bool has(int z, int tx, int ty) {
+    Slot *s = get(z, tx, ty);
+    return s && s->ok;
+  }
+
   void closeAll() {
     for (auto &s : slots_) {
       if (s.f) s.f.close();
@@ -40,7 +46,7 @@ class TileCache {
     uint32_t used = 0;
   };
   Slot slots_[8];
-  char dir_[16] = "/tiles";
+  char dir_[20] = "/tiles";
   uint32_t tick_ = 0;
 
   Slot *get(int z, int x, int y) {

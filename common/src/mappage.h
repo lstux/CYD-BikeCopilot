@@ -30,7 +30,7 @@ static bool noFixShown = false;
 static int32_t lastOx = 0, lastOy = 0;
 static int lastZ = 0;
 static uint32_t lastMapMs = 0;
-static char lastKey[128];
+static char lastKey[192];
 static float lastHeading = 0;
 
 static void mapMessage(const char *msg, uint16_t color) {
@@ -89,23 +89,38 @@ static void mapRecenter() {
   mapForce = true;
 }
 
+static bool tilesNone = false;  // aucun dossier de tuiles utilisable sur la SD
+
 // Choisit le dossier de tuiles : celui du thème demandé, sinon l'autre thème, sinon l'ancien /tiles ;
-// puis regarde quels zooms il contient.
+// accepte aussi un dossier « sd » copié tel quel à la racine (/sd/tiles_dark…). Puis regarde quels zooms il contient.
 static void mapUseTheme(bool light) {
   if (!sdOk) return;
-  const char *want = light ? "/tiles_light" : "/tiles_dark";
-  const char *other = light ? "/tiles_dark" : "/tiles_light";
-  const char *d = SDFS.exists(want) ? want : (SDFS.exists(other) ? other : "/tiles");
+  const char *cand[5] = {light ? "/tiles_light" : "/tiles_dark", light ? "/tiles_dark" : "/tiles_light",
+                         light ? "/sd/tiles_light" : "/sd/tiles_dark", light ? "/sd/tiles_dark" : "/sd/tiles_light",
+                         "/tiles"};
+  const char *d = "/tiles";
+  for (const char *c : cand)
+    if (SDFS.exists(c)) {
+      d = c;
+      break;
+    }
   if (strcmp(d, tiles.dir()) != 0) {
     tiles.setDir(d);
     tcState = 0;
   }
-  mapShownLight = strcmp(d, "/tiles_light") == 0;
+  mapShownLight = strstr(d, "light") != nullptr;
+  int found = 0;
   for (int i = 0; i < 5; i++) {
-    char z[24];
+    char z[28];
     snprintf(z, sizeof(z), "%s/%d", d, MAP_ZOOMS[i]);
     zoomAvail[i] = SDFS.exists(z);
+    found += zoomAvail[i];
   }
+  tilesNone = found == 0;
+  if (tilesNone) {  // rien à afficher : on laisse tout de même changer d'échelle (trace, destination)
+    for (int i = 0; i < 5; i++) zoomAvail[i] = true;
+  }
+  Serial.printf("[carte] tuiles : %s, %d zoom(s)\n", d, found);
   if (!zoomAvail[mapZoomIdx]) {
     int best = -1;
     for (int i = 0; i < 5; i++)
@@ -266,6 +281,14 @@ static void renderMapPage(uint32_t now) {
   v.canIn = mapNextZoom(+1) >= 0;
   v.canOut = mapNextZoom(-1) >= 0;
   v.panned = mapPanned();
+  {  // pas de fond de carte : on dit pourquoi
+    static char note[32];
+    int32_t ctx = (int32_t)floor(wxd) >> 8, cty = (int32_t)floor(wyd) >> 8;
+    if (tilesNone) snprintf(note, sizeof(note), "Aucune tuile sur la SD");
+    else if (!tiles.has(z, (int)ctx, (int)cty)) snprintf(note, sizeof(note), "Pas de tuile ici (zoom %d)", z);
+    else note[0] = 0;
+    v.note = note;
+  }
   v.popOpen = mapPopOpen;
   v.popX = mapPopX;
   v.popY = mapPopY;
@@ -311,11 +334,13 @@ static void renderMapPage(uint32_t now) {
   }
 
   // Faut-il redessiner ?
-  char key[128];
+  char key[192];
   snprintf(key, sizeof(key), "%d|%d|%d|%d|%d|%s%s|%s%s|%s|%s|%d%d%d|%d|%d|%d|%d|%d%d%d", v.spd, z,
            (int)(v.heading / 8), v.onTrack, v.hasTurn, v.turnNum, v.turnUnit, v.remNum, v.remUnit, v.eta,
            v.st.clock, v.st.sats, v.st.fix, v.st.rec, (int)v.turnA / 10, (int)panX, (int)panY, v.homeVisible,
            haveFix, src, (int)v.popOpen);
+  size_t kl = strlen(key);
+  snprintf(key + kl, sizeof(key) - kl, "|%s", v.note);
   // (le changement de thème force le redessin : voir mapUseTheme)
   bool moved = labs((long)(ox - lastOx)) >= 2 || labs((long)(oy - lastOy)) >= 2;
   if (!mapForce && !moved && strcmp(key, lastKey) == 0) return;

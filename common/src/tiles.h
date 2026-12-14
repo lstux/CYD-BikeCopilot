@@ -5,6 +5,9 @@
 // lire une ligne de la tuile directement dans la mémoire du sprite, sans conversion.
 #include <Arduino.h>
 #include "sdfs.h"
+#include <dirent.h>
+#include <sys/stat.h>
+#include <errno.h>
 
 class TileCache {
  public:

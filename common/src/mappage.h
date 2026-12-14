@@ -90,7 +90,7 @@ static void mapRecenter() {
 }
 
 static bool tilesNone = false;  // aucun dossier de tuiles utilisable sur la SD
-static char tilesRoot[48] = "";  // sans tuiles : début du contenu de la racine (diagnostic affiché sur la carte)
+static char tilesRoot[64] = "";  // sans tuiles : début du contenu de la racine (diagnostic affiché sur la carte)
 
 // Dossier présent ? (ouverture + isDirectory : plus sûr que exists() selon les versions et les bus)
 static bool sdIsDir(const char *path) {
@@ -100,29 +100,32 @@ static bool sdIsDir(const char *path) {
   return ok;
 }
 
-// Diagnostic : noms à la racine de la SD (journal série complet, début dans tilesRoot)
+// Diagnostic : noms à la racine de la SD, lus directement (readdir, sans ouvrir chaque entrée), et résultat de
+// stat() sur /tiles_dark ; journal série complet, résumé dans tilesRoot.
 static void sdListRoot() {
   tilesRoot[0] = 0;
-  File r = SDFS.open("/");
+  DIR *r = opendir(SDFS_MOUNT);
   if (!r) {
-    snprintf(tilesRoot, sizeof(tilesRoot), "racine illisible");
-    Serial.println("[carte] racine de la SD illisible");
+    snprintf(tilesRoot, sizeof(tilesRoot), "racine illisible (errno %d)", errno);
+    Serial.printf("[carte] racine de la SD illisible, errno %d\n", errno);
     return;
   }
   int n = 0;
   Serial.print("[carte] racine de la SD :");
-  for (File e = r.openNextFile(); e; e = r.openNextFile()) {
-    const char *b = strrchr(e.name(), '/');
-    b = b ? b + 1 : e.name();
-    Serial.printf(" %s%s", b, e.isDirectory() ? "/" : "");
+  while (struct dirent *e = readdir(r)) {
+    const bool dir = e->d_type == DT_DIR;
+    Serial.printf(" %s%s", e->d_name, dir ? "/" : "");
     size_t l = strlen(tilesRoot);
-    if (l + strlen(b) + 3 < sizeof(tilesRoot)) snprintf(tilesRoot + l, sizeof(tilesRoot) - l, "%s%s", n ? ", " : "", b);
+    if (l + strlen(e->d_name) + 4 < sizeof(tilesRoot))
+      snprintf(tilesRoot + l, sizeof(tilesRoot) - l, "%s%s%s", n ? ", " : "", e->d_name, dir ? "/" : "");
     n++;
-    e.close();
   }
-  r.close();
-  Serial.printf(" (%d)\n", n);
-  if (!n) snprintf(tilesRoot, sizeof(tilesRoot), "racine vide");
+  closedir(r);
+  struct stat st;
+  int rc = stat(SDFS_MOUNT "/tiles_dark", &st);
+  Serial.printf(" (%d) ; stat tiles_dark : %d errno %d\n", n, rc, rc ? errno : 0);
+  size_t l = strlen(tilesRoot);
+  snprintf(tilesRoot + l, sizeof(tilesRoot) - l, n ? " (%d)" : "racine vide", n);
 }
 
 // Choisit le dossier de tuiles : celui du thème demandé, sinon l'autre thème, sinon l'ancien /tiles ;
@@ -318,7 +321,7 @@ static void renderMapPage(uint32_t now) {
   v.canOut = mapNextZoom(-1) >= 0;
   v.panned = mapPanned();
   {  // pas de fond de carte : on dit pourquoi
-    static char note[72];
+    static char note[96];
     int32_t ctx = (int32_t)floor(wxd) >> 8, cty = (int32_t)floor(wyd) >> 8;
     if (tilesNone) snprintf(note, sizeof(note), "Aucune tuile · SD : %s", tilesRoot);
     else if (!tiles.has(z, (int)ctx, (int)cty)) snprintf(note, sizeof(note), "Pas de tuile ici (zoom %d)", z);

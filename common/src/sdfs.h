@@ -5,7 +5,9 @@
 #if defined(SDFS_MMC) && SDFS_MMC
 #include <SD_MMC.h>
 #define SDFS SD_MMC
+#define SDFS_MOUNT "/sdcard"  // point de montage (chemins POSIX : diagnostic)
 #else
 #include <SD.h>
 #define SDFS SD
+#define SDFS_MOUNT "/sd"
 #endif

@@ -242,11 +242,11 @@ static void drawMapOverlay(TFT_eSprite &band, int by, const MapView &v, int zoom
 
   // Pas de fond de carte : petite étiquette au milieu
   if (v.note && v.note[0] && inBand(by, 102, 122)) {
-    char b[80];
+    char b[100];
     snprintf(b, sizeof(b), "%s", v.note);
     if (textWidth(FONT_S11, b) > 290) {  // coupe à la largeur, avec « … »
       size_t l = strlen(b);
-      char t[80];
+      char t[100];
       do {
         do l--; while (l > 0 && ((uint8_t)b[l] & 0xC0) == 0x80);  // caractère UTF-8 entier
         snprintf(t, sizeof(t), "%.*s…", (int)l, b);

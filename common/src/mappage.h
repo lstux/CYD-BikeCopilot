@@ -90,6 +90,40 @@ static void mapRecenter() {
 }
 
 static bool tilesNone = false;  // aucun dossier de tuiles utilisable sur la SD
+static char tilesRoot[48] = "";  // sans tuiles : début du contenu de la racine (diagnostic affiché sur la carte)
+
+// Dossier présent ? (ouverture + isDirectory : plus sûr que exists() selon les versions et les bus)
+static bool sdIsDir(const char *path) {
+  File f = SDFS.open(path);
+  bool ok = f && f.isDirectory();
+  if (f) f.close();
+  return ok;
+}
+
+// Diagnostic : noms à la racine de la SD (journal série complet, début dans tilesRoot)
+static void sdListRoot() {
+  tilesRoot[0] = 0;
+  File r = SDFS.open("/");
+  if (!r) {
+    snprintf(tilesRoot, sizeof(tilesRoot), "racine illisible");
+    Serial.println("[carte] racine de la SD illisible");
+    return;
+  }
+  int n = 0;
+  Serial.print("[carte] racine de la SD :");
+  for (File e = r.openNextFile(); e; e = r.openNextFile()) {
+    const char *b = strrchr(e.name(), '/');
+    b = b ? b + 1 : e.name();
+    Serial.printf(" %s%s", b, e.isDirectory() ? "/" : "");
+    size_t l = strlen(tilesRoot);
+    if (l + strlen(b) + 3 < sizeof(tilesRoot)) snprintf(tilesRoot + l, sizeof(tilesRoot) - l, "%s%s", n ? ", " : "", b);
+    n++;
+    e.close();
+  }
+  r.close();
+  Serial.printf(" (%d)\n", n);
+  if (!n) snprintf(tilesRoot, sizeof(tilesRoot), "racine vide");
+}
 
 // Choisit le dossier de tuiles : celui du thème demandé, sinon l'autre thème, sinon l'ancien /tiles ;
 // accepte aussi un dossier « sd » copié tel quel à la racine (/sd/tiles_dark…). Puis regarde quels zooms il contient.
@@ -99,8 +133,9 @@ static void mapUseTheme(bool light) {
                          light ? "/sd/tiles_light" : "/sd/tiles_dark", light ? "/sd/tiles_dark" : "/sd/tiles_light",
                          "/tiles"};
   const char *d = "/tiles";
+  tiles.closeAll();  // libère les fichiers ouverts (le nombre de fichiers ouverts est limité)
   for (const char *c : cand)
-    if (SDFS.exists(c)) {
+    if (sdIsDir(c)) {
       d = c;
       break;
     }
@@ -113,12 +148,13 @@ static void mapUseTheme(bool light) {
   for (int i = 0; i < 5; i++) {
     char z[28];
     snprintf(z, sizeof(z), "%s/%d", d, MAP_ZOOMS[i]);
-    zoomAvail[i] = SDFS.exists(z);
+    zoomAvail[i] = sdIsDir(z);
     found += zoomAvail[i];
   }
   tilesNone = found == 0;
   if (tilesNone) {  // rien à afficher : on laisse tout de même changer d'échelle (trace, destination)
     for (int i = 0; i < 5; i++) zoomAvail[i] = true;
+    sdListRoot();
   }
   Serial.printf("[carte] tuiles : %s, %d zoom(s)\n", d, found);
   if (!zoomAvail[mapZoomIdx]) {
@@ -282,9 +318,9 @@ static void renderMapPage(uint32_t now) {
   v.canOut = mapNextZoom(-1) >= 0;
   v.panned = mapPanned();
   {  // pas de fond de carte : on dit pourquoi
-    static char note[32];
+    static char note[72];
     int32_t ctx = (int32_t)floor(wxd) >> 8, cty = (int32_t)floor(wyd) >> 8;
-    if (tilesNone) snprintf(note, sizeof(note), "Aucune tuile sur la SD");
+    if (tilesNone) snprintf(note, sizeof(note), "Aucune tuile · SD : %s", tilesRoot);
     else if (!tiles.has(z, (int)ctx, (int)cty)) snprintf(note, sizeof(note), "Pas de tuile ici (zoom %d)", z);
     else note[0] = 0;
     v.note = note;

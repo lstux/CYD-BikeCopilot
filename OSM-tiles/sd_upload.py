@@ -17,19 +17,37 @@ import os
 import sys
 import time
 import uuid
+import socket
 from urllib.parse import quote
+
+
+_resolved = {}
+
+
+def _ip(h):
+    """Adresse IP du nom (résolue une seule fois : un nom en .local passe par mDNS, parfois lent à chaque requête)."""
+    if h not in _resolved:
+        try:
+            _resolved[h] = socket.getaddrinfo(h, 80, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+        except OSError:
+            _resolved[h] = h
+    return _resolved[h]
 
 
 def _conn(host, timeout=30):
     h, _, p = host.replace("http://", "").rstrip("/").partition(":")
-    return http.client.HTTPConnection(h, int(p or 80), timeout=timeout)
+    c = http.client.HTTPConnection(_ip(h), int(p or 80), timeout=timeout)
+    c.connect()
+    c.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    return c
 
 
 def _request(host, method, path, body=None, headers=None, retries=3):
     err = None
     for attempt in range(retries):
-        c = _conn(host)
+        c = None
         try:
+            c = _conn(host)
             c.request(method, path, body=body, headers=headers or {})
             r = c.getresponse()
             data = r.read()
@@ -40,7 +58,8 @@ def _request(host, method, path, body=None, headers=None, retries=3):
             err = e
             time.sleep(0.5 * (attempt + 1))
         finally:
-            c.close()
+            if c:
+                c.close()
     raise err
 
 

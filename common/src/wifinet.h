@@ -82,7 +82,6 @@ static void connect() {
   }
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);  // sans mise en veille de la radio : débit bien meilleur (transfert, mise à jour)
   WiFi.begin(ssid, pass);
   t0 = millis();
   state = CONNECTING;
@@ -162,7 +161,6 @@ static void startPortal(const char *prefix) {
   WiFi.scanDelete();
   snprintf(apName, sizeof(apName), "%s-%04X", prefix, (unsigned)((ESP.getEfuseMac() >> 32) & 0xFFFF));
   WiFi.mode(WIFI_AP);
-  WiFi.setSleep(false);
   WiFi.softAP(apName, WIFI_AP_PASS);
   dns.start(53, "*", WiFi.softAPIP());
   server = new WebServer(80);
@@ -181,7 +179,6 @@ static void startAP(const char *prefix) {
   WiFi.persistent(false);
   snprintf(apName, sizeof(apName), "%s-%04X", prefix, (unsigned)((ESP.getEfuseMac() >> 32) & 0xFFFF));
   WiFi.mode(WIFI_AP);
-  WiFi.setSleep(false);
   WiFi.softAP(apName, WIFI_AP_PASS);
   state = ONLINE;
   Serial.printf("[wifi] point d'accès %s, http://%s/\n", apName, WiFi.softAPIP().toString().c_str());

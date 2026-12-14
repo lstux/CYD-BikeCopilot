@@ -8,9 +8,9 @@ Ce qui est prévu et pas encore fait, dans l'ordre envisagé. Mis à jour à cha
 - [ ] **Export des trajets** vers le téléphone (GPX, pour Strava…).
 
 ### Cartes
-- [ ] **CYD** : mise à jour depuis la carte (table de partitions à deux emplacements, un flash complet une fois) et mode Transfert (mémoire serrée sans PSRAM).
+- [ ] **CYD** : mise à jour depuis la carte et mode Transfert sont dans le firmware (deux emplacements de 1,75 Mo, Bluetooth arrêté pendant le Wi-Fi) ; à essayer sur la carte (flash complet par USB une fois, mémoire libre dans le journal série, firmware à 88 % de l'emplacement).
 - [ ] **Notifications, appels, guidage** : à essayer pour de vrai (bandeau, écran d'appel, favoris, décrocher/raccrocher selon les téléphones ; flèches de Google Maps, notification de Maps selon les versions ; musique ; météo ; appairage Bluetooth).
-- [ ] **ONX2432G028** : à vérifier sur la carte : mode Transfert (débit réel), portail Wi-Fi, mise à jour, batterie, GPS BN-220.
+- [ ] **ONX2432G028** : à vérifier sur la carte : mode Transfert (débit réel, Bluetooth coupé pendant le Wi-Fi), portail Wi-Fi, batterie. Mise à jour depuis la carte : vérifiée. GPS BN-220 : sans signe de vie (aucune LED), module probablement HS ; sinon position par le téléphone en BLE.
 - [ ] **T4** : tests sur la carte (écrite, jamais essayée).
 
 ## Fait récemment

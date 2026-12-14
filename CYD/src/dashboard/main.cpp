@@ -13,6 +13,13 @@
 #include <SPI.h>
 #include <TinyGPSPlus.h>
 #include <NimBLEDevice.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <Update.h>
+#include <ESPmDNS.h>
 #include "config.h"
 #include "touch_xpt2046.h"
 

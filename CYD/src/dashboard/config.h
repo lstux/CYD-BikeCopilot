@@ -14,6 +14,12 @@
 #define BLE_NAME_PREFIX "BikeCopilot-CYD"
 #define BLE_SECURE 1  // appairage chiffré (code affiché par la carte), voir common/src/blelink.h
 #define BLE_BOARD_ID    BLE_BOARD_CYD
+
+// --- Mise à jour du firmware depuis la carte (page Système) et mode Transfert : Wi-Fi allumé à la demande ---
+// Le Bluetooth est arrêté pendant ce temps (mémoire) ; la carte redémarre à la fin.
+#define BOARD_HAS_OTA  1
+#define UPDATE_URL     "https://lstux.github.io/CYD-BikeCopilot/flash/cyd/"  // à changer si le dépôt est renommé
+#define WIFI_AP_PASS   "bikecopilot"   // point d'accès du portail de configuration (8 caractères minimum)
 #define POS_MODE_DEFAULT 0   // source de la position au premier démarrage : 0 auto, 1 GPS, 2 téléphone
 #define I2C_SDA_PIN  27
 #define I2C_SCL_PIN  22

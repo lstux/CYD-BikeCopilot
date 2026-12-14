@@ -192,10 +192,24 @@ static void drawTransfer() {
   button(s, 307, 204, 80, "Arrêter", false);
 }
 
+// Wi-Fi : le Bluetooth est arrêté d'abord (mémoire, radio sans veille) ; il revient au redémarrage de la carte.
+static void wifiPrep() {
+  bleLinkStop();
+  wnet::noSleep = bleLinkStopped();
+}
+
+static void bleBack() {
+  if (bleLinkStopped()) {
+    delay(200);
+    ESP.restart();
+  }
+}
+
 static void stopTransfer() {
   sdweb::stop();
   wnet::off();
   pending = P_NONE;
+  bleBack();
 }
 
 static void startServer() {
@@ -222,11 +236,13 @@ static void leave() {
   if (wnet::state != wnet::OFF) wnet::off();
   pending = P_NONE;
   msg[0] = 0;
+  bleBack();
 }
 
 static void needWifi(Pending p) {
   pending = p;
   if (wnet::state == wnet::ONLINE) return;
+  wifiPrep();
   if (!wnet::saved()) {
     setMsg("Recherche des réseaux…", col::TXT);
     drawMessage();
@@ -256,6 +272,7 @@ static int tap(int x, int y) {
       pending = P_NONE;
       setMsg("");
       draw();
+      bleBack();
     }
     return A_NONE;
   }
@@ -264,6 +281,7 @@ static int tap(int x, int y) {
   int r3 = GA_Y + 11 + 2 * ROW_H, r5 = GB_Y + 11 + ROW_H, r4 = GB_Y + 11;
   if (y >= r4 && y < r4 + ROW_H && x >= 237) {  // Transfert : réseau enregistré, sinon point d'accès de la carte
     pending = P_TRANSFER;
+    wifiPrep();
     if (wnet::state == wnet::ONLINE) {
       startServer();
       draw();
@@ -294,6 +312,7 @@ static int tap(int x, int y) {
       draw();
     } else if (x >= 159 && x < 237) {
       pending = P_CHECK;  // une fois configuré : vérification directe
+      wifiPrep();
       setMsg("Recherche des réseaux…", col::TXT);
       drawMessage();
       wnet::startPortal(BLE_NAME_PREFIX);

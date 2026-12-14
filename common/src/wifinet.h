@@ -66,6 +66,10 @@ static void stopPortal() {
   }
 }
 
+// Radio sans mise en veille (bien plus rapide) : seulement quand le Bluetooth est arrêté (sinon la pile abandonne)
+static bool noSleep = false;
+static void applySleep() { if (noSleep) WiFi.setSleep(false); }
+
 // Éteint complètement le Wi-Fi
 static void off() {
   stopPortal();
@@ -82,6 +86,7 @@ static void connect() {
   }
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
+  applySleep();
   WiFi.begin(ssid, pass);
   t0 = millis();
   state = CONNECTING;
@@ -161,6 +166,7 @@ static void startPortal(const char *prefix) {
   WiFi.scanDelete();
   snprintf(apName, sizeof(apName), "%s-%04X", prefix, (unsigned)((ESP.getEfuseMac() >> 32) & 0xFFFF));
   WiFi.mode(WIFI_AP);
+  applySleep();
   WiFi.softAP(apName, WIFI_AP_PASS);
   dns.start(53, "*", WiFi.softAPIP());
   server = new WebServer(80);
@@ -179,6 +185,7 @@ static void startAP(const char *prefix) {
   WiFi.persistent(false);
   snprintf(apName, sizeof(apName), "%s-%04X", prefix, (unsigned)((ESP.getEfuseMac() >> 32) & 0xFFFF));
   WiFi.mode(WIFI_AP);
+  applySleep();
   WiFi.softAP(apName, WIFI_AP_PASS);
   state = ONLINE;
   Serial.printf("[wifi] point d'accès %s, http://%s/\n", apName, WiFi.softAPIP().toString().c_str());

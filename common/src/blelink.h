@@ -46,6 +46,7 @@ static NimBLECharacteristic *event = nullptr;
 static PhoneSample shared;
 static BleLinkInfo info;
 static volatile bool secRequired = false;  // appairage obligatoire (réglage de la carte)
+static bool stopped = false;               // pile BLE arrêtée (Wi-Fi en cours) : redémarrage de la carte pour la relancer
 
 static void notifyRaw(const uint8_t *data, size_t n) {
   if (!event) return;
@@ -208,6 +209,7 @@ static void bleLinkGetInfo(BleLinkInfo &out) {
 
 // Déconnecte le téléphone courant ; l'annonce reprend (utile pour changer de téléphone).
 static void bleLinkDisconnect() {
+  if (blelink::stopped) return;
   NimBLEServer *server = NimBLEDevice::getServer();
   if (server && server->getConnectedCount() > 0) {
     std::vector<uint16_t> peers = server->getPeerDevices();
@@ -238,6 +240,25 @@ static uint8_t bleLinkTakePairResult() {
 
 // Oublie tous les téléphones appairés (il faudra aussi « oublier » la carte dans les réglages Bluetooth du téléphone).
 static void bleLinkForgetBonds() {
+  if (blelink::stopped) return;
   bleLinkDisconnect();
   NimBLEDevice::deleteAllBonds();
 }
+
+// Arrête la pile BLE et libère sa mémoire (pendant le Wi-Fi : mise à jour, transfert). Le Wi-Fi sans veille de la
+// radio n'est permis que sans Bluetooth, et la RAM libérée sert au serveur web et au HTTPS. Pour relancer le
+// BLE, la carte redémarre (bleLinkStopped() dit s'il faut le faire).
+static void bleLinkStop() {
+  using namespace blelink;
+  if (!mtx || stopped) return;
+  stopped = true;
+  NimBLEDevice::deinit(true);
+  event = nullptr;
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  info.connected = false;
+  info.advertising = false;
+  xSemaphoreGive(mtx);
+  Serial.printf("[ble] arrêté (Wi-Fi), mémoire libre : %u\n", (unsigned)ESP.getFreeHeap());
+}
+
+static bool bleLinkStopped() { return blelink::stopped; }

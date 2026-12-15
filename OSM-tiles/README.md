@@ -39,6 +39,10 @@ python3 -m http.server -d OSM-tiles 8000     # puis http://localhost:8000/tiles-
 
 Licence : GPL-3.0, voir [LICENSE](../LICENSE). Les données de carte sont © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright).
 
+## Sans ordinateur : le mode Préparation
+
+Sur la CYD et l'ONX2432G028, page Système → **Préparer** : la carte se connecte au Wi-Fi et télécharge elle-même les tuiles qu'on regarde sur la page carte, recolorées au thème affiché (mêmes couleurs que ce script, texte très proche). Voir le [README de l'ONX2432G028](../ONX2432G028/README.md#mode-préparation--les-tuiles-par-le-wi-fi-sans-ordinateur).
+
 ## Envoyer directement à la carte (Wi-Fi)
 
 Sur l'ONX2432G028 : page Système → **Transfert** (la carte affiche son adresse). Puis, depuis la racine du dépôt :

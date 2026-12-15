@@ -13,6 +13,7 @@
 #include "tiles.h"
 #include "track.h"
 #include "page_map.h"
+#include "tileprep.h"
 
 TFT_eSprite band(&tft);
 TileCache tiles;
@@ -32,6 +33,13 @@ static int lastZ = 0;
 static uint32_t lastMapMs = 0;
 static char lastKey[192];
 static float lastHeading = 0;
+
+// Mode Préparation (cartes avec Wi-Fi, voir tiledl.h) : tous les zooms permis, pas de retour automatique sur la
+// position, centre sur la destination, et après chaque image les tuiles visibles absentes de la SD sont
+// passées à mapPrepHook. L'état affiché en bas de la carte vient de mapPrepView.
+static bool mapPrep = false;
+static void (*mapPrepHook)(const prep::TileXY *t, int n) = nullptr;
+static MapPrepView mapPrepView;
 
 static void mapMessage(const char *msg, uint16_t color) {
   tft.fillRect(0, 20, 320, 206, col::BG);
@@ -142,6 +150,7 @@ static void mapUseTheme(bool light) {
       d = c;
       break;
     }
+  if (mapPrep && strcmp(d, "/tiles") == 0) d = cand[0];  // préparation sans tuiles : dossier du thème, créé au besoin
   if (strcmp(d, tiles.dir()) != 0) {
     tiles.setDir(d);
     tcState = 0;
@@ -154,8 +163,10 @@ static void mapUseTheme(bool light) {
     zoomAvail[i] = sdIsDir(z);
     found += zoomAvail[i];
   }
-  tilesNone = found == 0;
-  if (tilesNone) {  // rien à afficher : on laisse tout de même changer d'échelle (trace, destination)
+  tilesNone = found == 0 && !mapPrep;
+  if (mapPrep) {  // préparation : on télécharge le zoom choisi, quel qu'il soit
+    for (int i = 0; i < 5; i++) zoomAvail[i] = true;
+  } else if (tilesNone) {  // rien à afficher : on laisse tout de même changer d'échelle (trace, destination)
     for (int i = 0; i < 5; i++) zoomAvail[i] = true;
     sdListRoot();
   }
@@ -282,20 +293,25 @@ static void renderMapPage(uint32_t now) {
   bool haveFix = fix.valid;
   double clat = 0, clon = 0;
   int src = CS_LIVE;
-  if (haveFix) {
+  if (mapPrep && destValid) {  // préparation : la carte part de la destination
+    clat = destLat;
+    clon = destLon;
+    src = haveFix ? CS_LIVE : CS_LAST;
+    noFixShown = false;
+  } else if (haveFix) {
     clat = fix.lat;
     clon = fix.lon;
     noFixShown = false;
   } else if (!mapCenter(clat, clon, src)) {
     if (!noFixShown) {
-      mapMessage("Aucune position connue", col::AMBER);
+      mapMessage(mapPrep ? "Choisis d'abord un domicile ou une destination" : "Aucune position connue", col::AMBER);
       noFixShown = true;
       mapForce = true;
     }
     return;
   }
   if (now - lastMapMs < 300) return;
-  if (mapPanned() && now - lastPanMs > 20000) mapRecenter();  // retour automatique sur le centre
+  if (mapPanned() && !mapPrep && now - lastPanMs > 20000) mapRecenter();  // retour automatique sur le centre
 
   const int z = MAP_ZOOMS[mapZoomIdx];
   double wxd, wyd;
@@ -323,11 +339,13 @@ static void renderMapPage(uint32_t now) {
   {  // pas de fond de carte : on dit pourquoi
     static char note[96];
     int32_t ctx = (int32_t)floor(wxd) >> 8, cty = (int32_t)floor(wyd) >> 8;
-    if (tilesNone) snprintf(note, sizeof(note), "Aucune tuile · SD : %s", tilesRoot);
+    if (mapPrep) note[0] = 0;  // l'état du téléchargement est en bas
+    else if (tilesNone) snprintf(note, sizeof(note), "Aucune tuile · SD : %s", tilesRoot);
     else if (!tiles.has(z, (int)ctx, (int)cty)) snprintf(note, sizeof(note), "Pas de tuile ici (zoom %d)", z);
     else note[0] = 0;
     v.note = note;
   }
+  v.prep = mapPrep ? &mapPrepView : nullptr;
   v.popOpen = mapPopOpen;
   v.popX = mapPopX;
   v.popY = mapPopY;
@@ -380,6 +398,10 @@ static void renderMapPage(uint32_t now) {
            haveFix, src, (int)v.popOpen);
   size_t kl = strlen(key);
   snprintf(key + kl, sizeof(key) - kl, "|%s", v.note);
+  if (v.prep) {
+    kl = strlen(key);
+    snprintf(key + kl, sizeof(key) - kl, "|%s|%s", v.prep->line1, v.prep->line2);
+  }
   // (le changement de thème force le redessin : voir mapUseTheme)
   bool moved = labs((long)(ox - lastOx)) >= 2 || labs((long)(oy - lastOy)) >= 2;
   if (!mapForce && !moved && strcmp(key, lastKey) == 0) return;
@@ -441,5 +463,13 @@ static void renderMapPage(uint32_t now) {
     drawMapOverlay(band, by, v, mapZoomIdx, NB_PAGES);
     band.pushSprite(0, by);
     pollGps();  // le GPS continue d'envoyer pendant le dessin
+  }
+
+  if (mapPrep && mapPrepHook) {  // tuiles affichées qui manquent : à télécharger, les plus centrales d'abord
+    prep::TileXY vt[16], miss[16];
+    int n = prep::visible(z, ox, oy - MAP_Y0, 320, MAP_H, MAP_CX, MAP_CY - MAP_Y0, vt, 16), m = 0;
+    for (int i = 0; i < n; i++)
+      if (!tiles.has(vt[i].z, (int)vt[i].x, (int)vt[i].y)) miss[m++] = vt[i];
+    mapPrepHook(miss, m);
   }
 }

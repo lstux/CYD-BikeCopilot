@@ -268,6 +268,7 @@ static void dispSave() {
 
 #include "settingspage.h"
 #ifdef BOARD_HAS_OTA
+#include "prepmode.h"
 #include "syspage.h"
 #endif
 
@@ -1356,6 +1357,12 @@ static void handleTouch() {
       pageDirty = true;
       break;
     case TE_TAP:
+#ifdef BOARD_HAS_OTA
+      if (page == 2 && mapPrep && touch.x >= 228 && touch.y >= 184 && touch.y <= 222) {  // Terminer la préparation
+        prepm::finish();
+        break;
+      }
+#endif
       if (page == 2) {
         if (touch.x >= 268 && touch.y >= 80 && touch.y <= 166) mapZoomStep(touch.y < 122 ? +1 : -1);
         else if (mapPanned() && touch.x < 46 && touch.y >= 58 && touch.y <= 102) mapRecenter();
@@ -1608,6 +1615,7 @@ void loop() {
 #ifdef BOARD_HAS_OTA
   fwup::tick(millis());
   if (page == 5) sys::loop();
+  prepm::loop(millis());
 #endif
   handleTouch();
 

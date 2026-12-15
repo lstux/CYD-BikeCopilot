@@ -33,6 +33,16 @@ class TileCache {
     return s && s->ok;
   }
 
+  // Oublie une tuile (absente jusque-là, elle vient d'être écrite par le mode Préparation : à relire)
+  void forget(int z, int tx, int ty) {
+    for (auto &s : slots_)
+      if (s.z == z && s.x == tx && s.y == ty) {
+        if (s.f) s.f.close();
+        s.z = -1;
+        s.ok = false;
+      }
+  }
+
   void closeAll() {
     for (auto &s : slots_) {
       if (s.f) s.f.close();

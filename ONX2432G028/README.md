@@ -39,6 +39,19 @@ Page Système → ligne *Réseau* → **Transfert**. La carte se connecte au ré
 
 **Réseau Wi-Fi depuis le téléphone** : appli BLE-Companion → *Wi-Fi du compteur* (nom pré-rempli avec celui du téléphone). Le portail avec QR code (*Configurer*) reste disponible.
 
+## Mode Préparation : les tuiles par le Wi-Fi, sans ordinateur
+
+Page Système → ligne *Réseau* → **Préparer**. La carte se connecte au réseau enregistré (à la maison, ou le partage de connexion du téléphone), le Bluetooth est arrêté, et la page carte s'ouvre avec un bandeau en bas :
+
+<img src="../docs/map-prep.png" width="480" alt="Page carte en mode Préparation">
+
+- **Déplacer la carte et changer de zoom** jusqu'au parcours : chaque tuile affichée qui manque sur la SD est téléchargée depuis tile.openstreetmap.org, **recolorée sur la carte au thème affiché** (sombre ou clair, mêmes couleurs que `make_tiles.py`) et rangée dans `/tiles_dark` ou `/tiles_light`. Le bandeau compte les tuiles gardées et celles en file.
+- La carte part de la **destination** (sinon de la position, du domicile, de la trace) et ne revient pas toute seule sur la position ; tous les zooms (13 à 17) sont permis. Un appui long sur la carte reste possible (« Destination ici »).
+- Passer sur le parcours **à chaque zoom** utile. Compter une à deux secondes par tuile (téléchargement, puis conversion depuis la SD).
+- **Terminer** (sur la carte, ou le même bouton de la page Système) : Wi-Fi coupé ; la carte redémarre si le Bluetooth avait été arrêté (comme après *Transfert*).
+- Règles d'usage des serveurs OSM : seulement les tuiles regardées, une à la fois, pas de téléchargement de zone. Si le serveur refuse (HTTP 403 / 418 / 429), le téléchargement s'arrête jusqu'à la prochaine préparation. Pour une grande zone : `make_tiles.py` avec un autre fournisseur (voir [OSM-tiles](../OSM-tiles/README.md)).
+- Le texte des tuiles (noms de rues) est retravaillé sur une fenêtre de quelques lignes, faute de mémoire : très proche de `make_tiles.py`, pas identique au pixel près. Une tuile déjà présente n'est jamais retéléchargée (`make_tiles.py --force --upload` pour la remplacer).
+
 ## Câblage du BN-220
 
 Sur le connecteur **UART1** de la carte :

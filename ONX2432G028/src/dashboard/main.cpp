@@ -47,7 +47,7 @@ static void boardBegin() {
 static bool boardSdBegin() {
   pcfPin(PCF_SD_CS, true);  // la SD est lue en SDMMC : CS (DAT3) reste haut
   SD_MMC.setPins(SD_CLK_PIN, SD_CMD_PIN, SD_D0_PIN);
-  return SD_MMC.begin("/sdcard", true /* 1 bit */, false, SDMMC_FREQ_DEFAULT, 8 /* fichiers ouverts */);
+  return SD_MMC.begin("/sdcard", true /* 1 bit */, false, SDMMC_FREQ_DEFAULT, 12 /* fichiers ouverts : 8 tuiles + trajet + préparation */);
 }
 
 // --- Tactile CST826 : registre 0x02 = nombre de doigts, puis X (12 bits) et Y (12 bits) ---

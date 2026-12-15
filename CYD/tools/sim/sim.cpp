@@ -134,6 +134,8 @@ int main(int argc, char **argv) {
     MapView pr = v;
     pr.popOpen = false; pr.prep = &pv; pr.panned = true;
     renderMap(tft, dir, "map_prep", pr, st);
+    strcpy(pv.line2, "12 ok · 3 échecs : téléchargement incomplet");
+    renderMap(tft, dir, "map_prep_err", pr, st);
   }
 
   // --- réglages ---

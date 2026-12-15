@@ -36,6 +36,18 @@ struct MapPrepView {
   bool ok = false;      // en ligne, téléchargement possible (sinon : ambre)
 };
 
+// Copie s dans b, coupée à w pixels avec « … » (caractères UTF-8 entiers)
+static void fitText(char *b, size_t n, const char *s, const FontDef &f, int w) {
+  snprintf(b, n, "%s", s);
+  while (textWidth(f, b) > w) {
+    size_t l = strlen(b);
+    if (l >= 3 && strcmp(b + l - 3, "…") == 0) l -= 3;
+    if (l == 0) break;
+    do l--; while (l > 0 && (((uint8_t)b[l] & 0xC0) == 0x80 || l + 4 > n));  // place pour « … » (3 octets)
+    snprintf(b + l, n - l, "…");
+  }
+}
+
 struct MapView {
   int z;
   int spd;
@@ -277,16 +289,10 @@ static void drawMapOverlay(TFT_eSprite &band, int by, const MapView &v, int zoom
     polygon(S, ax, ay, 3, col::BG);
     hline(S, (int)icx - 7, (int)icy + 9, 15, col::BG);
     char b[48];
-    snprintf(b, sizeof(b), "%s", v.prep->line1);
-    while (textWidth(FONT_S13, b) > 180) {  // coupe à la largeur, avec « … »
-      size_t l = strlen(b);
-      if (l >= 3 && strcmp(b + l - 3, "…") == 0) l -= 3;
-      if (l == 0) break;
-      do l--; while (l > 0 && ((uint8_t)b[l] & 0xC0) == 0x80);  // caractère UTF-8 entier
-      snprintf(b + l, sizeof(b) - l, "…");
-    }
+    fitText(b, sizeof(b), v.prep->line1, FONT_S13, 180);
     text(S, FONT_S13, 47, 200, b, v.prep->ok ? col::TXT : col::AMBER);
-    text(S, FONT_M10, 47, 216, v.prep->line2, col::SEC);
+    fitText(b, sizeof(b), v.prep->line2, FONT_M10, 180);
+    text(S, FONT_M10, 47, 216, b, col::SEC);
     roundRect(S, 233, 191, 74, 23, 8, col::SURF2);
     text(withBg(S, col::SURF2), FONT_S11, 270, 207, "Terminer", col::TXT, AL_C);
   }

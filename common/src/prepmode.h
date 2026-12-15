@@ -1,6 +1,7 @@
 #pragma once
 // Mode Préparation (cartes avec Wi-Fi, BOARD_HAS_OTA) : lancé depuis la page Système (bouton « Préparer »),
-// il garde le Wi-Fi allumé, ouvre la carte et télécharge les tuiles affichées qui manquent (tiledl.h).
+// il garde le Wi-Fi allumé, ouvre la carte et télécharge les tuiles affichées qui manquent (tiledl.h), depuis
+// le serveur de tuiles écrit dans /tiles.url sur la SD (voir tileprep.h et tileserver/README.md).
 // « Terminer » (sur la carte ou la page Système) coupe le Wi-Fi ; si le Bluetooth avait été arrêté, la carte
 // redémarre pour le relancer, comme après le mode Transfert.
 // Inclus par touchdash.h avant syspage.h (utilise tiles, mapPrep…, mapUseTheme, mapLight, page, sdOk).
@@ -15,6 +16,32 @@ static bool on = false;
 static uint32_t retryAt = 0, lastRefresh = 0;
 
 static void hook(const prep::TileXY *t, int n) { tdl::want(t, n); }
+
+// Lit /tiles.url (modèle d'adresse dans out). false : why dit quoi faire.
+static bool server(char *out, size_t n, const char **why) {
+  if (!sdOk) {
+    *why = "Pas de carte SD";
+    return false;
+  }
+  File f = SDFS.open("/tiles.url", FILE_READ);
+  if (!f) {
+    *why = "Pas de serveur : /tiles.url sur la SD";
+    return false;
+  }
+  char line[200];
+  int l = f.readBytes(line, sizeof(line) - 1);
+  f.close();
+  line[l < 0 ? 0 : l] = 0;
+  if (!prep::makeTemplate(line, out, n)) {
+    *why = "/tiles.url : adresse http(s) attendue";
+    return false;
+  }
+  if (prep::forbidden(out)) {  // règlement des serveurs OSM : pas d'usage hors ligne
+    *why = "Serveur OSM refusé : hors ligne interdit";
+    return false;
+  }
+  return true;
+}
 
 // Les tuiles vont dans le dossier affiché, recolorées à son thème
 static void updateTarget() {
@@ -46,11 +73,9 @@ static void refresh() {
 
 // Wi-Fi connecté (page Système) : démarre le téléchargement et ouvre la carte. false : SD ou mémoire.
 static bool begin(const char **why) {
-  if (!sdOk) {
-    *why = "Pas de carte SD";
-    return false;
-  }
-  if (!tdl::start()) {
+  char tm[128];
+  if (!server(tm, sizeof(tm), why)) return false;
+  if (!tdl::start(tm)) {
     *why = "Mémoire insuffisante";
     return false;
   }

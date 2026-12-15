@@ -1,15 +1,16 @@
 #pragma once
-// Mode Préparation, partie matérielle : téléchargement des tuiles OSM manquantes vers la SD, dans une tâche à
-// part (l'écran reste fluide pendant qu'on déplace la carte). Voir tileprep.h pour les règles.
+// Mode Préparation, partie matérielle : téléchargement des tuiles manquantes vers la SD, depuis le serveur de
+// /tiles.url, dans une tâche à part (l'écran reste fluide pendant qu'on déplace la carte). Voir tileprep.h.
 //
-// Pour chaque tuile : PNG reçu en HTTPS dans un fichier temporaire de la SD, décodé depuis la SD ligne par
-// ligne (PNGdec, ~48 Ko de mémoire), recoloré au thème de la carte (tilecolor.h), écrit en .raw dans le
-// dossier de tuiles du thème (/tiles_dark ou /tiles_light), sous un nom temporaire renommé à la fin. Aucun
-// tampon de tuile entière en mémoire : ça tient sur la CYD, qui n'a pas de PSRAM (Bluetooth arrêté).
+// Pour chaque tuile : PNG reçu (HTTP ou HTTPS) dans un fichier temporaire de la SD, décodé depuis la SD ligne
+// par ligne (PNGdec, ~48 Ko de mémoire), recoloré au thème de la carte si le serveur ne l'a pas déjà fait
+// (tilecolor.h), écrit en .raw dans le dossier de tuiles du thème (/tiles_dark ou /tiles_light), sous un nom
+// temporaire renommé à la fin. Aucun tampon de tuile entière en mémoire : ça tient sur la CYD, qui n'a pas de
+// PSRAM (Bluetooth arrêté).
 //
-// HTTPS sans vérification du certificat : ce sont des images publiques, rien de secret ne passe, et le
-// fournisseur de certificats des serveurs de tuiles peut changer sans prévenir (la mise à jour du firmware,
-// elle, reste vérifiée). Le PNG est contrôlé (taille, 256 × 256) avant d'être écrit.
+// HTTPS sans vérification du certificat : ce sont des images de carte, rien de secret ne passe, et un serveur
+// perso a souvent un certificat maison (la mise à jour du firmware, elle, reste vérifiée). Le PNG est contrôlé
+// (taille, 256 × 256) avant d'être écrit.
 //
 // À inclure dans un seul fichier .cpp (définitions statiques), après sdfs.h.
 #include <Arduino.h>
@@ -34,6 +35,7 @@ static volatile bool running = false, quit = false;
 static TaskHandle_t task = nullptr;
 static char dir[20] = "/tiles_dark";  // dossier où ranger les tuiles (thème de la carte)
 static tcol::Theme theme = tcol::T_DARK;
+static char tmpl[128] = "";           // modèle d'adresse des tuiles (tileprep.h, makeTemplate)
 static const int DONE_MAX = 8;
 static prep::TileXY doneTiles[DONE_MAX];  // tuiles écrites, que la carte doit relire
 static int nDone = 0;
@@ -192,8 +194,9 @@ static bool convert(const prep::TileXY &t, const char *d, tcol::Theme th, const 
 static void worker(void *) {
   WiFiClientSecure tls;
   tls.setInsecure();  // voir l'en-tête du fichier
+  WiFiClient plain;
   HTTPClient http;
-  http.setReuse(true);  // une seule connexion TLS pour toutes les tuiles
+  http.setReuse(true);  // une seule connexion pour toutes les tuiles
   http.setUserAgent(TILE_PREP_UA);
   http.setConnectTimeout(8000);
   http.setTimeout(15000);
@@ -203,23 +206,26 @@ static void worker(void *) {
       continue;
     }
     prep::TileXY t;
-    char d[20];
+    char d[20], tm[128];
     tcol::Theme th;
     lockQ();
     bool got = queue.next(t, millis());
     snprintf(d, sizeof(d), "%s", dir);
+    snprintf(tm, sizeof(tm), "%s", tmpl);
     th = theme;
     unlockQ();
     if (!got) {
       vTaskDelay(pdMS_TO_TICKS(100));
       continue;
     }
-    char u[72];
-    prep::url(u, sizeof(u), t);
+    char u[160];
+    prep::url(u, sizeof(u), tm, t, th == tcol::T_LIGHT);
+    if (prep::themed(tm)) th = tcol::T_OSM;  // déjà au thème : conversion seule
     const char *err = "réseau";
     bool ok = false;
     int code = -1;
-    if (http.begin(tls, u)) {
+    bool began = strncmp(u, "https://", 8) == 0 ? http.begin(tls, u) : http.begin(plain, u);
+    if (began) {
       code = http.GET();
       int32_t len = http.getSize();  // -1 : taille inconnue (envoi par morceaux)
       if (code == 200 && len <= PNG_MAX) {
@@ -272,9 +278,11 @@ static void freeAll() {
   rowRgb = nullptr;
 }
 
-// Démarre la tâche (le Wi-Fi est géré à part, par wnet). false : pas assez de mémoire.
-static bool start() {
+// Démarre la tâche avec le modèle d'adresse des tuiles (le Wi-Fi est géré à part, par wnet).
+// false : pas assez de mémoire.
+static bool start(const char *urlTemplate) {
   if (running) return true;
+  snprintf(tmpl, sizeof(tmpl), "%s", urlTemplate);
   if (!lock) lock = xSemaphoreCreateMutex();
   png = (PNG *)malloc(sizeof(PNG));
   if (png) new (png) PNG();

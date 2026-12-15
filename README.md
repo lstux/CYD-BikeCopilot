@@ -9,6 +9,7 @@ Compteur / tableau de bord de vélo sur petites cartes ESP32 à écran : vitesse
 | [Lilygo-T4](Lilygo-T4/README.md) | variante LilyGO T4, position GPS reçue du téléphone (Wi-Fi ou BLE) | écrite (compile en CI), à tester sur la carte |
 | [BLE-Companion](BLE-Companion/README.md) | appli Android : envoie la position GPS du téléphone aux cartes en Bluetooth LE (protocole dans [common/ble](common/ble/PROTOCOL.md)) | écrite, non testée |
 | [OSM-tiles](OSM-tiles/README.md) | outils partagés : téléchargement, conversion (thèmes sombre / clair) et choix des zones de tuiles OSM | utilisable |
+| [tileserver](tileserver/README.md) | ton serveur de tuiles (Docker) pour le mode Préparation et `make_tiles.py --server` | nouveau |
 
 Ce qui est prévu : [ROADMAP.md](ROADMAP.md).
 

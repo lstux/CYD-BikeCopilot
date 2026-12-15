@@ -279,6 +279,9 @@ def main():
     ap.add_argument("--out", default="sd", help="dossier de sortie (à copier à la racine de la SD)")
     ap.add_argument("--png-dir", help="convertir des tuiles PNG locales (<z>/<x>/<y>.png)")
     ap.add_argument("--url", default=DEFAULT_URL, help="modèle d'URL avec {z} {x} {y}")
+    ap.add_argument("--server", metavar="URL",
+                    help="ton serveur de tuiles (tileserver/, ex. http://192.168.1.20:8080) : tuiles déjà au "
+                         "thème (styles bikecopilot-dark / -light), sans recoloration ni limite")
     ap.add_argument("--style", default="osm", help="nom du fond de carte = sous-dossier du cache (déf. osm)")
     ap.add_argument("--cache", default="tiles_src", help="dossier des tuiles originales PNG (déf. tiles_src)")
     ap.add_argument("--offline", action="store_true", help="ne rien télécharger : convertir seulement ce qui est dans le cache")
@@ -294,6 +297,16 @@ def main():
                     help="envoyer ensuite les tuiles (et la trace) à la carte par le Wi-Fi, ex. bikecopilot-onx.local")
     a = ap.parse_args()
     themes = list(dict.fromkeys(a.theme))
+    if a.server:
+        if "osm" in themes:
+            ap.error("--server : thèmes dark et/ou light seulement")
+        a.server = a.server.rstrip("/")
+        a.delay = 0  # c'est ton serveur
+        a.max_tiles = 10 ** 9
+    elif a.url == DEFAULT_URL and not a.offline and not a.png_dir:
+        print("Attention : le règlement de tile.openstreetmap.org interdit de garder ses tuiles pour un usage hors "
+              "ligne (https://operations.osmfoundation.org/policies/tiles/). Préférez --server (voir tileserver/) "
+              "ou un fournisseur qui l'autorise (--url).")
 
     if not a.gpx and not a.bbox and not a.png_dir:
         ap.error("donnez --gpx, --bbox ou --png-dir")
@@ -316,12 +329,17 @@ def main():
         print("zoom %d : %d tuiles (%.1f Mo)" % (z, len(t), len(t) * 128 / 1024))
         todo += [(z, x, y) for x, y in t]
 
-    def src_path(z, x, y):
+    def src_path(z, x, y, th=None):
+        if a.server:  # une original par thème : le serveur les rend déjà aux bonnes couleurs
+            return os.path.join(a.cache, "server-" + th, str(z), str(x), "%d.png" % y)
         if a.png_dir:
             return os.path.join(a.png_dir, str(z), str(x), "%d.png" % y)
         return os.path.join(a.cache, a.style, str(z), str(x), "%d.png" % y)
 
-    missing = [t for t in todo if not os.path.exists(src_path(*t))]
+    if a.server:
+        missing = [t for t in todo if any(not os.path.exists(src_path(*t, th)) for th in themes)]
+    else:
+        missing = [t for t in todo if not os.path.exists(src_path(*t))]
     print("total : %d tuiles x %d thème(s), %.1f Mo sur la SD ; %d dans le cache, %d à télécharger"
           % (len(todo), len(themes), len(todo) * len(themes) * 128 / 1024, len(todo) - len(missing), len(missing)))
     if a.dry_run:
@@ -338,6 +356,33 @@ def main():
                 if a.force or not (os.path.exists(dsts[th]) and os.path.getsize(dsts[th]) == 131072)]
         skipped += len(themes) - len(need)
         if not need:
+            continue
+        if a.server:
+            for th in need:
+                src = src_path(z, x, y, th)
+                try:
+                    if os.path.exists(src):
+                        img = Image.open(src)
+                        img.load()
+                    elif a.offline:
+                        unavailable += 1
+                        continue
+                    else:
+                        data = fetch("%s/styles/bikecopilot-%s/%d/%d/%d.png" % (a.server, th, z, x, y), a.user_agent)
+                        img = Image.open(BytesIO(data))
+                        img.load()
+                        os.makedirs(os.path.dirname(src), exist_ok=True)
+                        with open(src, "wb") as f:
+                            f.write(data)
+                    os.makedirs(os.path.dirname(dsts[th]), exist_ok=True)
+                    with open(dsts[th], "wb") as f:
+                        f.write(to_rgb565_be(img, z, "osm"))  # couleurs du serveur, conversion seule
+                    done += 1
+                except Exception as e:  # noqa: BLE001
+                    failed += 1
+                    print("  échec %s %d/%d/%d : %s" % (th, z, x, y, e))
+            if i % 25 == 0:
+                print("  %d/%d" % (i, len(todo)))
             continue
         src = src_path(z, x, y)
         try:

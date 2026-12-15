@@ -27,10 +27,30 @@ int main() {
   CHECK(n == 1 && v[0].x == 0 && v[0].y == 0);
   for (int i = 0; i < n; i++) CHECK(v[i].x >= 0 && v[i].y >= 0);
 
-  char u[80];
+  char u[160], tm[128];
   TileXY t = {16, 33152, 22543};
-  url(u, sizeof(u), t);
-  CHECK(strcmp(u, "https://tile.openstreetmap.org/16/33152/22543.png") == 0);
+  // adresse de serveur seule -> styles de tileserver/
+  CHECK(makeTemplate("  http://192.168.1.20:8080/ \r\n", tm, sizeof(tm)));
+  CHECK(strcmp(tm, "http://192.168.1.20:8080/styles/bikecopilot-{theme}/{z}/{x}/{y}.png") == 0);
+  CHECK(themed(tm) && !forbidden(tm));
+  CHECK(url(u, sizeof(u), tm, t, false));
+  CHECK(strcmp(u, "http://192.168.1.20:8080/styles/bikecopilot-dark/16/33152/22543.png") == 0);
+  CHECK(url(u, sizeof(u), tm, t, true));
+  CHECK(strcmp(u, "http://192.168.1.20:8080/styles/bikecopilot-light/16/33152/22543.png") == 0);
+  // modèle sans thème (gardé tel quel, recoloré sur la carte)
+  CHECK(makeTemplate("https://tiles.example.net/a/{z}/{x}/{y}.png?key=abc", tm, sizeof(tm)));
+  CHECK(!themed(tm) && !forbidden(tm));
+  CHECK(url(u, sizeof(u), tm, t, true));
+  CHECK(strcmp(u, "https://tiles.example.net/a/16/33152/22543.png?key=abc") == 0);
+  // refusés : pas http(s), vide, serveurs OSM
+  CHECK(!makeTemplate("ftp://x/{z}/{x}/{y}.png", tm, sizeof(tm)));
+  CHECK(!makeTemplate("   \n", tm, sizeof(tm)));
+  CHECK(makeTemplate("https://tile.openstreetmap.org/{z}/{x}/{y}.png", tm, sizeof(tm)) && forbidden(tm));
+  CHECK(makeTemplate("https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", tm, sizeof(tm)) &&
+        forbidden(tm));
+  CHECK(makeTemplate("http://myopenstreetmap.org.example/{z}/{x}/{y}.png", tm, sizeof(tm)) && !forbidden(tm));
+  CHECK(makeTemplate("http://notopenstreetmap.org/{z}/{x}/{y}.png", tm, sizeof(tm)) && !forbidden(tm));
+  CHECK(!url(u, 20, tm, t, false));  // trop long : refusé, pas tronqué
 
   Queue q;
   TileXY w[3] = {{16, 1, 1}, {16, 2, 1}, {16, 1, 1}};

@@ -1,18 +1,23 @@
 #pragma once
 // Mode Préparation : avec le Wi-Fi, les tuiles affichées sur la carte et absentes de la SD sont téléchargées
-// depuis tile.openstreetmap.org, recolorées au thème de la carte (tilecolor.h) et rangées sur la SD : elles
-// sont là pendant la sortie, sans réseau.
+// depuis TON serveur de tuiles (voir tileserver/), et rangées sur la SD : elles sont là pendant la sortie,
+// sans réseau.
 //
-// Règles d'usage des tuiles OSM (https://operations.osmfoundation.org/policies/tiles/) : seulement les
-// tuiles regardées, une requête à la fois, un User-Agent qui identifie l'appli, pas de téléchargement de zone
-// ni de préchargement. Ce fichier contient la partie sans matériel (quelles tuiles, dans quel ordre, nouvelles
-// tentatives, adresses) : testée sur PC (common/test/tileprep_test.cpp). Le réseau et la SD : tiledl.h.
+// Le serveur est donné par le fichier /tiles.url de la SD, une ligne :
+//   http://192.168.1.20:8080                          serveur tileserver/ : styles bikecopilot-dark / -light
+//   http://hote/chemin/{theme}/{z}/{x}/{y}.png        modèle : {theme} -> dark ou light, tuiles déjà au thème
+//   https://hote/{z}/{x}/{y}.png?cle=…               modèle sans {theme} : couleurs OSM, recolorées sur la carte
+// Les serveurs d'OpenStreetMap (tile.openstreetmap.org, openstreetmap.fr…) sont refusés : leur règlement
+// interdit de garder les tuiles pour s'en servir hors ligne.
+// Une requête à la fois, un User-Agent qui identifie l'appli. Ce fichier contient la partie sans matériel
+// (quelles tuiles, dans quel ordre, nouvelles tentatives, adresses) : testée sur PC
+// (common/test/tileprep_test.cpp). Le réseau et la SD : tiledl.h.
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-#define TILE_PREP_UA "BikeCopilot/1.0 (+https://github.com/lstux/CYD-BikeCopilot; bike computer, offline tiles)"
+#define TILE_PREP_UA "BikeCopilot/1.1 (+https://github.com/lstux/CYD-BikeCopilot)"
 
 namespace prep {
 
@@ -49,8 +54,59 @@ static int visible(int z, int32_t ox, int32_t oy, int w, int h, int cx, int cy, 
   return n;
 }
 
-static void url(char *out, size_t n, const TileXY &t) {
-  snprintf(out, n, "https://tile.openstreetmap.org/%d/%ld/%ld.png", t.z, (long)t.x, (long)t.y);
+// Ligne de /tiles.url -> modèle d'adresse (espaces et fin de ligne retirés ; une adresse de serveur seule
+// reçoit le chemin des styles de tileserver/). false : ligne vide ou pas http(s)://.
+static bool makeTemplate(const char *line, char *out, size_t n) {
+  while (*line == ' ' || *line == '\t') line++;
+  size_t l = strcspn(line, "\r\n");
+  while (l > 0 && (line[l - 1] == ' ' || line[l - 1] == '\t')) l--;
+  if (l == 0 || (strncmp(line, "http://", 7) != 0 && strncmp(line, "https://", 8) != 0)) return false;
+  bool tmpl = false;
+  for (size_t i = 0; i + 2 < l; i++) tmpl = tmpl || strncmp(line + i, "{z}", 3) == 0;
+  while (!tmpl && l > 0 && line[l - 1] == '/') l--;  // « http://hote:8080/ »
+  int w = snprintf(out, n, "%.*s%s", (int)l, line, tmpl ? "" : "/styles/bikecopilot-{theme}/{z}/{x}/{y}.png");
+  return w > 0 && (size_t)w < n;
+}
+
+// Le serveur rend déjà les tuiles au thème (modèle avec {theme}) : pas de recoloration sur la carte
+static bool themed(const char *tmpl) { return strstr(tmpl, "{theme}") != nullptr; }
+
+// Serveurs d'OpenStreetMap : garder leurs tuiles hors ligne est interdit par leur règlement
+static bool forbidden(const char *tmpl) {
+  const char *h = strstr(tmpl, "://");
+  if (!h) return true;
+  h += 3;
+  size_t hl = strcspn(h, "/:?");
+  static const char *const NO[] = {"openstreetmap.org", "openstreetmap.fr", "openstreetmap.de", "osm.org"};
+  for (const char *d : NO) {
+    size_t dl = strlen(d);
+    if (hl >= dl && strncmp(h + hl - dl, d, dl) == 0 && (hl == dl || h[hl - dl - 1] == '.')) return true;
+  }
+  return false;
+}
+
+// Adresse d'une tuile : {z} {x} {y} et {theme} (dark ou light) remplacés
+static bool url(char *out, size_t n, const char *tmpl, const TileXY &t, bool light) {
+  size_t o = 0;
+  for (const char *p = tmpl; *p;) {
+    char num[16];
+    const char *rep = nullptr;
+    if (strncmp(p, "{z}", 3) == 0) snprintf(num, sizeof(num), "%d", t.z), rep = num, p += 3;
+    else if (strncmp(p, "{x}", 3) == 0) snprintf(num, sizeof(num), "%ld", (long)t.x), rep = num, p += 3;
+    else if (strncmp(p, "{y}", 3) == 0) snprintf(num, sizeof(num), "%ld", (long)t.y), rep = num, p += 3;
+    else if (strncmp(p, "{theme}", 7) == 0) rep = light ? "light" : "dark", p += 7;
+    if (rep) {
+      size_t rl = strlen(rep);
+      if (o + rl >= n) return false;
+      memcpy(out + o, rep, rl);
+      o += rl;
+    } else {
+      if (o + 1 >= n) return false;
+      out[o++] = *p++;
+    }
+  }
+  out[o] = 0;
+  return true;
 }
 
 // File d'attente : la carte donne les tuiles visibles qui manquent après chaque image, la tâche de

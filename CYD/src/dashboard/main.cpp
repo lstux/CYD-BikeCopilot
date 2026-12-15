@@ -32,7 +32,7 @@ static void boardBegin() {
 
 static bool boardSdBegin() {
   sdSPI.begin(SD_SCK_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_CS_PIN);
-  return SD.begin(SD_CS_PIN, sdSPI, 20000000, "/sd", 8);
+  return SD.begin(SD_CS_PIN, sdSPI, 20000000, "/sd", 12);  // 8 tuiles ouvertes + trajet + préparation
 }
 
 static void boardTouchBegin() { xpt::begin(); }

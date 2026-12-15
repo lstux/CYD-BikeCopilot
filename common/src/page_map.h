@@ -29,6 +29,13 @@ static int nVis = 0;
 // Source du centre de la carte
 enum MapSrc { CS_LIVE, CS_LAST, CS_HOME, CS_TRACK, CS_TILES };
 
+// Mode Préparation : état affiché à la place de la carte du bas
+struct MapPrepView {
+  char line1[48] = "";  // « Wi-Fi MaBox », « Connexion à MaBox… », « OSM refuse (HTTP 429) »
+  char line2[48] = "";  // « 37 tuiles gardées · 4 en file »
+  bool ok = false;      // en ligne, téléchargement possible (sinon : ambre)
+};
+
 struct MapView {
   int z;
   int spd;
@@ -50,6 +57,7 @@ struct MapView {
   int src = 0, popX = 0, popY = 0;
   const char *srcName = "";
   const char *note = "";    // pas de fond de carte : explication (tuiles absentes)
+  const MapPrepView *prep = nullptr;  // mode Préparation (sinon nullptr)
 };
 
 // Distance en deux morceaux (valeur, unité)
@@ -258,8 +266,33 @@ static void drawMapOverlay(TFT_eSprite &band, int by, const MapView &v, int zoom
     text(withBg(S, col::CARD), FONT_S11, 160, 116, b, col::AMBER, AL_C);
   }
 
+  // Mode Préparation : état du téléchargement et bouton Terminer à la place de la carte du bas
+  if (v.prep && inBand(by, 182, 224)) {
+    card(S, 5, 182, 310, 41, 11, col::CARD, col::ACCENT);
+    const float icx = 25.5f, icy = 202.5f;
+    uint16_t ic = v.prep->ok ? col::ACCENT : col::AMBER;
+    disc(S, icx, icy, 14.5f, ic);
+    line(S, icx, icy - 8, icx, icy + 4, 2.4f, col::BG);  // flèche vers le bas : téléchargement
+    float ax[3] = {icx - 6, icx + 6, icx}, ay[3] = {icy, icy, icy + 7};
+    polygon(S, ax, ay, 3, col::BG);
+    hline(S, (int)icx - 7, (int)icy + 9, 15, col::BG);
+    char b[48];
+    snprintf(b, sizeof(b), "%s", v.prep->line1);
+    while (textWidth(FONT_S13, b) > 180) {  // coupe à la largeur, avec « … »
+      size_t l = strlen(b);
+      if (l >= 3 && strcmp(b + l - 3, "…") == 0) l -= 3;
+      if (l == 0) break;
+      do l--; while (l > 0 && ((uint8_t)b[l] & 0xC0) == 0x80);  // caractère UTF-8 entier
+      snprintf(b + l, sizeof(b) - l, "…");
+    }
+    text(S, FONT_S13, 47, 200, b, v.prep->ok ? col::TXT : col::AMBER);
+    text(S, FONT_M10, 47, 216, v.prep->line2, col::SEC);
+    roundRect(S, 233, 191, 74, 23, 8, col::SURF2);
+    text(withBg(S, col::SURF2), FONT_S11, 270, 207, "Terminer", col::TXT, AL_C);
+  }
+
   // Carte du bas : prochain virage, distance restante, arrivée
-  if (inBand(by, 182, 224)) {
+  if (!v.prep && inBand(by, 182, 224)) {
     card(S, 5, 182, 310, 41, 11, col::CARD, col::BORDER);
     const float icx = 25.5f, icy = 202.5f;
     if (!v.fix) {

@@ -11,7 +11,7 @@
 namespace sys {
 using namespace gfx;
 
-enum Pending { P_NONE, P_CHECK, P_INSTALL, P_TRANSFER };
+enum Pending { P_NONE, P_CHECK, P_INSTALL, P_TRANSFER, P_PREP };
 static Pending pending = P_NONE;
 static char msg[48] = "";
 static uint16_t msgColor = col::SEC;
@@ -86,7 +86,8 @@ static void drawMain() {
   char net[48];
   snprintf(net, sizeof(net), "%s%s%s", wnet::saved() ? wnet::ssid : "aucun", st[0] ? " · " : "", st);
   row(s, y, true, false, "Réseau", net, wnet::saved() ? col::SEC : col::TER);
-  button(s, 307, y + ROW_H / 2, 70, "Transfert", true);
+  button(s, 307, y + ROW_H / 2, 70, "Transfert", !prepm::on, !prepm::on);
+  button(s, 307 - 78, y + ROW_H / 2, 70, prepm::on ? "Terminer" : "Préparer", prepm::on);
   y += ROW_H;
   row(s, y, false, true, "Réglage", "", col::SEC);
   button(s, 307, y + ROW_H / 2, 70, "Oublier", false, wnet::saved());
@@ -230,8 +231,12 @@ static void enter() {
   draw();
 }
 
-// En quittant la page : Wi-Fi éteint
+// En quittant la page : Wi-Fi éteint (sauf en mode Préparation : il sert à la carte)
 static void leave() {
+  if (prepm::on) {
+    msg[0] = 0;
+    return;
+  }
   sdweb::stop();
   if (wnet::state != wnet::OFF) wnet::off();
   pending = P_NONE;
@@ -279,6 +284,17 @@ static int tap(int x, int y) {
   int r6 = GC_Y + 11;
   if (y >= r6 && y < r6 + ROW_H && x >= 237 && DISP_N > 1) return A_FLIP;  // orientation suivante
   int r3 = GA_Y + 11 + 2 * ROW_H, r5 = GB_Y + 11 + ROW_H, r4 = GB_Y + 11;
+  if (y >= r4 && y < r4 + ROW_H && x >= 159 && x < 237) {  // Préparer : tuiles de la carte par le Wi-Fi
+    if (prepm::on) {
+      prepm::finish();
+      setMsg("Préparation terminée");
+      draw();
+    } else {
+      needWifi(P_PREP);
+    }
+    return A_NONE;
+  }
+  if (prepm::on) return A_NONE;  // pendant la préparation : le Wi-Fi est pris
   if (y >= r4 && y < r4 + ROW_H && x >= 237) {  // Transfert : réseau enregistré, sinon point d'accès de la carte
     pending = P_TRANSFER;
     wifiPrep();
@@ -357,6 +373,16 @@ static void loop() {
   if (p == P_TRANSFER) {
     startServer();
     draw();
+    return;
+  }
+  if (p == P_PREP) {
+    const char *why = "";
+    if (!prepm::begin(&why)) {  // sinon la carte s'affiche
+      wnet::off();
+      setMsg(why, col::AMBER);
+      draw();
+      bleBack();
+    }
     return;
   }
   if (p == P_CHECK || !fwup::info.checked) {

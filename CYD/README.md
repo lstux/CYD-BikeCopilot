@@ -81,6 +81,20 @@ Le domicile se définit dans Réglages → *Domicile* → *Définir ici* (fix GP
 
 La SD est sur le bus VSPI (IO5/18/19/23), l'écran sur HSPI (`-DUSE_HSPI_PORT`).
 
+### Mode Préparation : les tuiles par le Wi-Fi, sans ordinateur
+
+Page Système (dernière page) → ligne *Réseau* → **Préparer**. La carte se connecte au réseau enregistré (à la maison, ou le partage de connexion du téléphone), le Bluetooth est arrêté, et la page carte s'ouvre avec un bandeau en bas :
+
+<img src="../docs/map-prep.png" width="480" alt="Page carte en mode Préparation">
+
+- **Déplacer la carte et changer de zoom** jusqu'au parcours : chaque tuile affichée qui manque sur la SD est téléchargée depuis tile.openstreetmap.org, **recolorée sur la carte au thème affiché** (sombre ou clair, mêmes couleurs que `make_tiles.py`) et rangée dans `/tiles_dark` ou `/tiles_light`. Le bandeau compte les tuiles gardées et celles en file.
+- La carte part de la **destination** (sinon de la position, du domicile, de la trace) et ne revient pas toute seule sur la position ; tous les zooms (13 à 17) sont permis. Un appui long sur la carte reste possible (« Destination ici »).
+- Passer sur le parcours **à chaque zoom** utile. Compter une à deux secondes par tuile (téléchargement, puis conversion depuis la SD).
+- **Terminer** (sur la carte, ou le même bouton de la page Système) : Wi-Fi coupé ; la carte redémarre si le Bluetooth avait été arrêté (comme après *Transfert*).
+- Règles d'usage des serveurs OSM : seulement les tuiles regardées, une à la fois, pas de téléchargement de zone. Si le serveur refuse (HTTP 403 / 418 / 429), le téléchargement s'arrête jusqu'à la prochaine préparation. Pour une grande zone : `make_tiles.py` avec un autre fournisseur (voir [OSM-tiles](../OSM-tiles/README.md)).
+- Le texte des tuiles (noms de rues) est retravaillé sur une fenêtre de quelques lignes, faute de mémoire : très proche de `make_tiles.py`, pas identique au pixel près. Une tuile déjà présente n'est jamais retéléchargée (`make_tiles.py --force --upload` pour la remplacer).
+- Sur la CYD (pas de PSRAM), le mode réserve environ 75 Ko (décodeur PNG, recoloration, tâche) en plus du Wi-Fi : c'est pour cela que le Bluetooth est arrêté. Si la page Système affiche « Mémoire insuffisante », le journal série donne la mémoire libre.
+
 ## Interface, polices et simulateur
 
 L'interface est dessinée par une petite couche graphique maison (`common/src/gfx.h`, partagée avec les autres cartes) au-dessus de TFT_eSPI : cercles, arcs, lignes et polygones anticrénelés, texte en niveaux de gris. Les pages dynamiques (jauge, boussole, carte) sont composées dans un sprite partiel, car la mémoire ne permet pas un tampon plein écran.

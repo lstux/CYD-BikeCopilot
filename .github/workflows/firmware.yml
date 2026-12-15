@@ -28,7 +28,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Logique commune (choix de la source de position)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Pillow et numpy (recoloration comparée à make_tiles.py)
+        run: python -m pip install pillow numpy
+      - name: Logique commune (source de position, mode Préparation, recoloration des tuiles)
         run: sh common/test/run.sh
       - name: Protocole BLE (mêmes vecteurs que l'appli Android)
         run: g++ -std=c++17 -Wall -Wextra -I common/src common/tools/ble_proto_test.cpp -o /tmp/ble_proto_test && /tmp/ble_proto_test

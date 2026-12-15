@@ -12,8 +12,10 @@ Ce qui est prévu et pas encore fait, dans l'ordre envisagé. Mis à jour à cha
 - [ ] **Notifications, appels, guidage** : à essayer pour de vrai (bandeau, écran d'appel, favoris, décrocher/raccrocher selon les téléphones ; flèches de Google Maps, notification de Maps selon les versions ; musique ; météo ; appairage Bluetooth).
 - [ ] **ONX2432G028** : à vérifier sur la carte : mode Transfert (débit réel, Bluetooth coupé pendant le Wi-Fi), portail Wi-Fi, batterie. Mise à jour depuis la carte : vérifiée. GPS BN-220 : sans signe de vie (aucune LED), module probablement HS ; sinon position par le téléphone en BLE.
 - [ ] **T4** : tests sur la carte (écrite, jamais essayée).
+- [ ] **Mode Préparation** (CYD, ONX2432G028) : à essayer sur la carte : mémoire libre sur la CYD, vitesse par tuile, rendu du texte recoloré sur de vraies tuiles.
 
 ## Fait récemment
+- Mode Préparation : tuiles OSM téléchargées par la carte en Wi-Fi pendant qu'on regarde la carte, recolorées au thème (CYD, ONX2432G028).
 - Appairage Bluetooth chiffré (code affiché par la carte, option « appairage obligatoire ») ; Wi-Fi accepté seulement chiffré.
 - Icône de l'appli BLE-Companion.
 - Météo et vent (ici et à destination, vent par rapport au cap) sur la page Direction (protocole BLE v1.5, Open-Meteo).

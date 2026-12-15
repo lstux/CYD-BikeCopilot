@@ -125,6 +125,15 @@ int main(int argc, char **argv) {
     MapView lt = v;
     lt.light = true; lt.popOpen = false;
     renderMap(tft, dir, "map_light", lt, st);
+
+    // mode Préparation : téléchargement des tuiles en bas de la carte
+    MapPrepView pv;
+    strcpy(pv.line1, "Préparation · MaBox");
+    strcpy(pv.line2, "37 tuiles gardées · 4 en file");
+    pv.ok = true;
+    MapView pr = v;
+    pr.popOpen = false; pr.prep = &pv; pr.panned = true;
+    renderMap(tft, dir, "map_prep", pr, st);
   }
 
   // --- réglages ---

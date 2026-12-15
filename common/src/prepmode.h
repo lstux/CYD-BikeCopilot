@@ -36,9 +36,9 @@ static void refresh() {
     v.ok = true;
   } else if (wnet::state == wnet::CONNECTING) snprintf(v.line1, sizeof(v.line1), "Connexion à %s…", wnet::ssid);
   else snprintf(v.line1, sizeof(v.line1), "Wi-Fi %s perdu", wnet::ssid);
-  if (st.failed)
-    snprintf(v.line2, sizeof(v.line2), "%lu gardée%s · %d en file · %lu échec%s", (unsigned long)st.fetched,
-             st.fetched > 1 ? "s" : "", st.queued, (unsigned long)st.failed, st.failed > 1 ? "s" : "");
+  if (st.failed)  // avec la raison du dernier échec, pour comprendre sans câble série
+    snprintf(v.line2, sizeof(v.line2), "%lu ok · %lu échec%s : %s", (unsigned long)st.fetched,
+             (unsigned long)st.failed, st.failed > 1 ? "s" : "", st.lastErr);
   else
     snprintf(v.line2, sizeof(v.line2), "%lu tuile%s gardée%s · %d en file", (unsigned long)st.fetched,
              st.fetched > 1 ? "s" : "", st.fetched > 1 ? "s" : "", st.queued);

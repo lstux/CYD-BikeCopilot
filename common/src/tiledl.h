@@ -44,6 +44,9 @@ static tcol::Recolor *rc = nullptr;
 static uint8_t *rowRgb = nullptr;
 static File rawOut;
 static bool rawOk = false;
+static uint32_t rawBytes = 0;     // octets écrits dans le .raw (File::size() d'un fichier encore ouvert en
+                                  // écriture lit l'entrée du dossier, pas à jour avant la fermeture)
+static char lastErr[40] = "";     // dernier échec, affiché sur la carte
 
 static void lockQ() { xSemaphoreTake(lock, portMAX_DELAY); }
 static void unlockQ() { xSemaphoreGive(lock); }
@@ -118,7 +121,9 @@ static void toRgb(PNGDRAW *d, uint8_t *o) {
 }
 
 static void rawRow(void *, int, const uint16_t *line) {
-  if (rawOk && rawOut.write((const uint8_t *)line, 512) != 512) rawOk = false;
+  if (!rawOk) return;
+  if (rawOut.write((const uint8_t *)line, 512) == 512) rawBytes += 512;
+  else rawOk = false;
 }
 
 static int pDraw(PNGDRAW *d) {
@@ -148,6 +153,7 @@ static bool convert(const prep::TileXY &t, const char *d, tcol::Theme th, const 
   SDFS.remove(TMP_RAW);
   rawOut = SDFS.open(TMP_RAW, FILE_WRITE);
   rawOk = (bool)rawOut;
+  rawBytes = 0;
   if (!rawOk) {
     png->close();
     *err = "écriture SD impossible";
@@ -157,9 +163,8 @@ static bool convert(const prep::TileXY &t, const char *d, tcol::Theme th, const 
   int rcode = png->decode(nullptr, 0);
   png->close();
   rc->finish();
-  size_t sz = rawOut.size();
   rawOut.close();
-  if (rcode != PNG_SUCCESS || !rawOk || sz != 131072) {
+  if (rcode != PNG_SUCCESS || !rawOk || rawBytes != 131072) {
     SDFS.remove(TMP_RAW);
     *err = rcode != PNG_SUCCESS ? "PNG incomplet" : "écriture SD impossible";
     return false;
@@ -221,10 +226,9 @@ static void worker(void *) {
         SDFS.remove(TMP_PNG);
         File f = SDFS.open(TMP_PNG, FILE_WRITE);
         if (f) {
-          int n = http.writeToStream(&f);
-          size_t sz = f.size();
+          int n = http.writeToStream(&f);  // octets reçus (négatif : erreur)
           f.close();
-          if (n > 0 && sz > 0 && sz <= (size_t)PNG_MAX) ok = convert(t, d, th, &err);
+          if (n > 0 && n <= PNG_MAX && (len < 0 || n == len)) ok = convert(t, d, th, &err);
           else err = "téléchargement incomplet";
         } else {
           err = "écriture SD impossible";
@@ -243,6 +247,11 @@ static void worker(void *) {
       queue.stop(why);
     }
     if (ok && nDone < DONE_MAX) doneTiles[nDone++] = t;
+    if (!ok) {
+      if (code > 0 && code != 200) snprintf(lastErr, sizeof(lastErr), "HTTP %d", code);
+      else if (code < 0) snprintf(lastErr, sizeof(lastErr), "réseau (%d)", code);
+      else snprintf(lastErr, sizeof(lastErr), "%s", err);
+    }
     unlockQ();
     vTaskDelay(pdMS_TO_TICKS(ok ? 20 : 500));  // jamais de boucle serrée sur le serveur
   }
@@ -279,6 +288,7 @@ static bool start() {
   lockQ();
   queue.reset();
   nDone = 0;
+  lastErr[0] = 0;
   unlockQ();
   quit = false;
   running = true;
@@ -324,6 +334,7 @@ struct Stats {
   int queued;
   bool stopped;
   char why[40];
+  char lastErr[40];  // dernier échec (vide s'il n'y en a pas eu)
 };
 static int takeDone(prep::TileXY *out, int max, Stats &st) {
   if (!lock) return 0;
@@ -336,6 +347,7 @@ static int takeDone(prep::TileXY *out, int max, Stats &st) {
   st.queued = queue.queued();
   st.stopped = queue.stopped();
   snprintf(st.why, sizeof(st.why), "%s", queue.why());
+  snprintf(st.lastErr, sizeof(st.lastErr), "%s", lastErr);
   unlockQ();
   return n;
 }

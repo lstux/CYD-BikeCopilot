@@ -23,8 +23,8 @@ Chaque projet PlatformIO l'ajoute à son chemin d'inclusion (`-I$PROJECT_DIR/../
 | `syspage.h`, `wifinet.h`, `fwupdate.h`, `rootcas.h` | page Système (cartes avec `BOARD_HAS_OTA`) : Wi-Fi à la demande avec portail et QR code, mise à jour depuis le site avec retour arrière |
 | `sdfs.h` | système de fichiers de la SD : `SD` (SPI) par défaut, `SD_MMC` avec `-DSDFS_MMC=1` |
 | `tiles.h` | cache de tuiles `.raw` sur SD (`<dossier>/<z>/<x>/<y>.raw`) |
-| `tileprep.h`, `tilecolor.h` | mode Préparation, sans matériel : tuiles visibles, file de téléchargement ; recoloration d'une tuile OSM aux thèmes de `make_tiles.py`, ligne par ligne |
-| `tiledl.h`, `prepmode.h` | mode Préparation sur la carte (`BOARD_HAS_OTA`) : tâche de téléchargement HTTPS → SD → PNGdec → `.raw` ; bouton Préparer / Terminer, Wi-Fi, lien avec la carte |
+| `tileprep.h`, `tilecolor.h` | mode Préparation, sans matériel : tuiles visibles, file de téléchargement, adresse des tuiles (`/tiles.url`, serveurs OSM refusés) ; recoloration d'une tuile aux couleurs OSM vers les thèmes de `make_tiles.py`, ligne par ligne |
+| `tiledl.h`, `prepmode.h` | mode Préparation sur la carte (`BOARD_HAS_OTA`) : tâche de téléchargement HTTP(S) → SD → PNGdec → `.raw` ; bouton Préparer / Terminer, Wi-Fi, lien avec la carte |
 | `track.h` | trace GPX/CSV sur SD |
 | `trips.h`, `tripdata.h` | enregistrement et statistiques des sorties |
 | `settings.h` | réglages mémorisés en flash (`Preferences`) ; lit `TZ_OFFSET_H` et `GAUGE_MIN_MAX` dans le `config.h` de la carte |

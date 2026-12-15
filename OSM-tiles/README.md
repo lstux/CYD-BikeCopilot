@@ -25,7 +25,7 @@ Puis copier le contenu de `sd/` à la racine de la carte. `--dry-run` compte les
 python3 OSM-tiles/make_tiles.py --bbox LAT1 LON1 LAT2 LON2 --zoom 13 14 15 16 17 --out sd/ --offline --force --theme light
 ```
 
-`--offline` convertit seulement ce qui est dans le cache, `--force` réécrit les `.raw` existants. Le plafond `--max-tiles` ne compte que les tuiles **à télécharger** ; la [politique des serveurs OSM](https://operations.osmfoundation.org/policies/tiles/) interdit le téléchargement massif : pour une grande zone, utiliser un autre fournisseur (`--style NOM --url 'https://…/{z}/{x}/{y}.png'`) ou `--png-dir`.
+`--offline` convertit seulement ce qui est dans le cache, `--force` réécrit les `.raw` existants. Le plafond `--max-tiles` ne compte que les tuiles **à télécharger** ; le [règlement des serveurs OSM](https://operations.osmfoundation.org/policies/tiles/) interdit le téléchargement massif et l'usage hors ligne (le script prévient quand il les utilise) : préférer `--server` (ci-dessous), un fournisseur qui l'autorise (`--style NOM --url 'https://…/{z}/{x}/{y}.png'`) ou `--png-dir`.
 
 **Choisir les zones : `OSM-tiles/tiles-manager.html`.** Page autonome (Leaflet) : on dessine des rectangles ou on charge un GPX, on coche les zooms 13 à 17, et elle affiche le nombre de tuiles et la taille sur la SD, puis les commandes `make_tiles.py` à copier (téléchargement + conversion, et reconversion depuis le cache). Elle ne télécharge aucune tuile : c'est le script qui le fait. Le fond de la page vient d'OSM, qui demande un Referer ; si la carte reste grise, servez la page en local :
 
@@ -41,7 +41,17 @@ Licence : GPL-3.0, voir [LICENSE](../LICENSE). Les données de carte sont © les
 
 ## Sans ordinateur : le mode Préparation
 
-Sur la CYD et l'ONX2432G028, page Système → **Préparer** : la carte se connecte au Wi-Fi et télécharge elle-même les tuiles qu'on regarde sur la page carte, recolorées au thème affiché (mêmes couleurs que ce script, texte très proche). Voir le [README de l'ONX2432G028](../ONX2432G028/README.md#mode-préparation--les-tuiles-par-le-wi-fi-sans-ordinateur).
+Sur la CYD et l'ONX2432G028, page Système → **Préparer** : la carte se connecte au Wi-Fi et télécharge elle-même, depuis **ton** serveur de tuiles ([tileserver/](../tileserver/README.md)), les tuiles qu'on regarde sur la page carte. Voir le [README de l'ONX2432G028](../ONX2432G028/README.md#mode-préparation--les-tuiles-par-le-wi-fi-sans-ordinateur).
+
+## Ton serveur de tuiles : `--server`
+
+Le règlement de tile.openstreetmap.org interdit de garder ses tuiles pour un usage hors ligne, ce que font ce script et les cartes. Le dossier [tileserver/](../tileserver/README.md) monte un serveur à la maison (Docker : données OpenStreetMap découpées par Protomaps, rendu par TileServer GL, aux couleurs des thèmes) :
+
+```
+python3 OSM-tiles/make_tiles.py --gpx route.gpx --zoom 13 14 15 16 17 --server http://localhost:8080 --upload bikecopilot-onx.local
+```
+
+Les tuiles arrivent déjà au thème (pas de recoloration), sans limite ni délai ; les originales sont gardées dans `tiles_src/server-dark|light/`.
 
 ## Envoyer directement à la carte (Wi-Fi)
 

@@ -1,0 +1,19 @@
+{
+  "options": {
+    "paths": {
+      "root": "/data",
+      "styles": "styles",
+      "pmtiles": "data",
+      "fonts": "fonts"
+    },
+    "maxScaleFactor": 2,
+    "serveAllFonts": true
+  },
+  "styles": {
+    "bikecopilot-dark": { "style": "bikecopilot-dark.json" },
+    "bikecopilot-light": { "style": "bikecopilot-light.json" }
+  },
+  "data": {
+    "protomaps": { "pmtiles": "region.pmtiles" }
+  }
+}

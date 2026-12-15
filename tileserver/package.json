@@ -1,0 +1,9 @@
+{
+  "name": "bikecopilot-tileserver-styles",
+  "private": true,
+  "description": "Régénère styles/*.json (node make_styles.mjs) ; inutile pour faire tourner le serveur.",
+  "type": "module",
+  "dependencies": {
+    "@protomaps/basemaps": "5.7.2"
+  }
+}

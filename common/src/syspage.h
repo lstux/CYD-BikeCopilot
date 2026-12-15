@@ -290,7 +290,14 @@ static int tap(int x, int y) {
       setMsg("Préparation terminée");
       draw();
     } else {
-      needWifi(P_PREP);
+      char tm[128];
+      const char *why = "";
+      if (prepm::server(tm, sizeof(tm), &why)) {  // serveur de tuiles d'abord : pas de Wi-Fi pour rien
+        needWifi(P_PREP);
+      } else {
+        setMsg(why, col::AMBER);
+        draw();
+      }
     }
     return A_NONE;
   }

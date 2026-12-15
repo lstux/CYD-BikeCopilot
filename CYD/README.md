@@ -87,12 +87,13 @@ Page Système (dernière page) → ligne *Réseau* → **Préparer**. La carte s
 
 <img src="../docs/map-prep.png" width="480" alt="Page carte en mode Préparation">
 
-- **Déplacer la carte et changer de zoom** jusqu'au parcours : chaque tuile affichée qui manque sur la SD est téléchargée depuis tile.openstreetmap.org, **recolorée sur la carte au thème affiché** (sombre ou clair, mêmes couleurs que `make_tiles.py`) et rangée dans `/tiles_dark` ou `/tiles_light`. Le bandeau compte les tuiles gardées et celles en file.
+- **D'abord, un serveur de tuiles** : les serveurs d'OpenStreetMap interdisent de garder leurs tuiles hors ligne (ils bloquent la carte). Monte le tien sur un PC de la maison avec [tileserver/](../tileserver/README.md) (Docker, deux commandes), puis écris son adresse dans un fichier `/tiles.url` à la racine de la SD, par exemple `http://192.168.1.20:8080`. Sans ce fichier, *Préparer* l'indique et ne lance pas le Wi-Fi.
+- **Déplacer la carte et changer de zoom** jusqu'au parcours : chaque tuile affichée qui manque sur la SD est téléchargée depuis ton serveur, déjà au thème affiché (sombre ou clair), et rangée dans `/tiles_dark` ou `/tiles_light`. Le bandeau compte les tuiles gardées et celles en file, et donne la raison du dernier échec.
 - La carte part de la **destination** (sinon de la position, du domicile, de la trace) et ne revient pas toute seule sur la position ; tous les zooms (13 à 17) sont permis. Un appui long sur la carte reste possible (« Destination ici »).
 - Passer sur le parcours **à chaque zoom** utile. Compter une à deux secondes par tuile (téléchargement, puis conversion depuis la SD).
 - **Terminer** (sur la carte, ou le même bouton de la page Système) : Wi-Fi coupé ; la carte redémarre si le Bluetooth avait été arrêté (comme après *Transfert*).
-- Règles d'usage des serveurs OSM : seulement les tuiles regardées, une à la fois, pas de téléchargement de zone. Si le serveur refuse (HTTP 403 / 418 / 429), le téléchargement s'arrête jusqu'à la prochaine préparation. Pour une grande zone : `make_tiles.py` avec un autre fournisseur (voir [OSM-tiles](../OSM-tiles/README.md)).
-- Le texte des tuiles (noms de rues) est retravaillé sur une fenêtre de quelques lignes, faute de mémoire : très proche de `make_tiles.py`, pas identique au pixel près. Une tuile déjà présente n'est jamais retéléchargée (`make_tiles.py --force --upload` pour la remplacer).
+- Pour une grande zone d'un coup : `make_tiles.py --server http://<ip>:8080 … --upload` depuis le PC (voir [tileserver/](../tileserver/README.md)).
+- `/tiles.url` peut aussi contenir un modèle `…/{z}/{x}/{y}.png` (avec `{theme}` → `dark` / `light`) ; sans `{theme}`, les tuiles sont supposées aux couleurs OSM et recolorées sur la carte (très proche de `make_tiles.py`). Les adresses des serveurs d'OpenStreetMap sont refusées. Une tuile déjà présente n'est jamais retéléchargée.
 - Sur la CYD (pas de PSRAM), le mode réserve environ 75 Ko (décodeur PNG, recoloration, tâche) en plus du Wi-Fi : c'est pour cela que le Bluetooth est arrêté. Si la page Système affiche « Mémoire insuffisante », le journal série donne la mémoire libre.
 
 ## Interface, polices et simulateur

@@ -1,0 +1,44 @@
+name: Serveur de tuiles (image Docker, essai réel)
+
+on:
+  push:
+    branches: [main]
+    paths: ["tileserver/**", ".github/workflows/tileserver.yml"]
+  pull_request:
+    paths: ["tileserver/**", ".github/workflows/tileserver.yml"]
+  workflow_dispatch:
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image
+        run: docker build -t bikecopilot-tileserver tileserver
+      - name: Démarrage, petite zone réelle, tuiles PNG
+        run: |
+          docker run -d --name ts -p 8080:8080 bikecopilot-tileserver
+          for i in $(seq 1 30); do curl -sf localhost:8080/api/state >/dev/null && break; sleep 1; done
+          curl -sf localhost:8080/ | grep -q "serveur de tuiles"
+          # une petite zone (centre d'Angers), données jusqu'au zoom 14 pour aller vite
+          curl -sf -X PUT -H 'Content-Type: application/json' \
+            -d '{"zones":[{"name":"CI","bbox":[-0.56,47.465,-0.545,47.475]}],"maxzoom":14}' localhost:8080/api/zones
+          curl -sf -X POST localhost:8080/api/estimate >/dev/null
+          for i in $(seq 1 120); do S=$(curl -sf localhost:8080/api/state); echo "$S" | grep -q '"state":"running"' || break; sleep 2; done
+          echo "$S" | python3 -c "import json,sys; j=json.load(sys.stdin)['job']; print(j); assert j['state']=='done', j"
+          curl -sf -X POST localhost:8080/api/build >/dev/null
+          for i in $(seq 1 180); do S=$(curl -sf localhost:8080/api/state); echo "$S" | grep -q '"state":"running"' || break; sleep 2; done
+          echo "$S" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['job']['log'][-5:], d['map'], d['tiles']); assert d['job']['state']=='done' and d['tiles']['ready']"
+          for t in dark light; do
+            curl -sf -o $t.png localhost:8080/styles/bikecopilot-$t/16/32667/22924.png
+            file $t.png | grep -q "PNG image data, 256 x 256"
+          done
+      - name: Journal du conteneur
+        if: always()
+        run: docker logs ts 2>&1 | tail -80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tuiles-essai
+          path: "*.png"
+          if-no-files-found: ignore

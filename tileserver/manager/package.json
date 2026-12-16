@@ -1,0 +1,6 @@
+{
+  "name": "bikecopilot-tileserver-manager",
+  "private": true,
+  "type": "commonjs",
+  "description": "Interface web du serveur de tuiles (modules de Node seulement, pas de dépendance)."
+}

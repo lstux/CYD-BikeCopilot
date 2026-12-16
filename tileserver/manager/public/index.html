@@ -3,72 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BikeCopilot · serveur de tuiles</title>
+  <title>BikeCopilot · carte</title>
   <link rel="stylesheet" href="ui/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="ui/app.css">
 </head>
-<body>
+<body class="client">
   <header>
-    <h1>BikeCopilot <span>serveur de tuiles</span></h1>
-    <div id="status" class="pill">…</div>
+    <h1>BikeCopilot <span>carte</span></h1>
+    <div class="row">
+      <div class="row seg" id="theme">
+        <button data-v="dark" class="on">Sombre</button>
+        <button data-v="light">Clair</button>
+      </div>
+      <a class="btn" href="admin">Admin</a>
+    </div>
   </header>
   <main>
-    <div id="map"></div>
-    <aside>
-      <section>
-        <h2>Zones</h2>
-        <p class="hint">Les zones où tu roules (ou voles). Trace un rectangle sur la carte, ou prends la vue affichée.</p>
-        <div class="row">
-          <button id="draw" class="btn">✏️ Tracer une zone</button>
-          <button id="addView" class="btn">▭ Vue actuelle</button>
-        </div>
-        <ul id="zones"></ul>
-        <label class="row small">Zoom max des données
-          <select id="maxzoom">
-            <option value="15">15 (conseillé)</option>
-            <option value="14">14</option>
-            <option value="13">13</option>
-          </select>
-        </label>
-        <p class="hint">Au-delà, le serveur agrandit les données du zoom 15 : les zooms 16 et 17 des cartes restent nets.</p>
-      </section>
-
-      <section>
-        <h2>Carte</h2>
-        <div id="mapinfo" class="hint">Pas encore de carte.</div>
-        <div class="row">
-          <button id="estimate" class="btn">Estimer la taille</button>
-          <button id="build" class="btn primary">Télécharger</button>
-        </div>
-        <div id="job" hidden>
-          <div class="step"><span id="step"></span> <button id="cancel" class="link">annuler</button></div>
-          <div class="bar"><div id="bar"></div></div>
-          <details><summary>journal</summary><pre id="log"></pre></details>
-        </div>
-        <div id="result" class="hint"></div>
-      </section>
-
-      <section>
-        <h2>Aperçu</h2>
-        <div class="row seg" id="preview">
-          <button data-v="none" class="on">OSM</button>
-          <button data-v="dark">Sombre</button>
-          <button data-v="light">Clair</button>
-        </div>
-        <p class="hint">Nos tuiles par-dessus le fond OpenStreetMap, telles que les cartes les recevront.</p>
-      </section>
-
-      <section>
-        <h2>Pour les cartes</h2>
-        <p class="hint">Fichier <code>/tiles.url</code> à la racine de la SD (ou <code>TILES …</code> en console sur la T-HMI) :</p>
-        <div class="copy"><code id="url"></code><button id="copyUrl" class="btn">Copier</button></div>
-        <p id="localWarn" class="warn" hidden>Ouvre cette page avec l'adresse IP du PC (pas « localhost ») : c'est celle que les cartes utiliseront.</p>
-        <p class="hint">Depuis l'ordinateur : <code id="mkcmd"></code></p>
-      </section>
-      <footer>Données © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · <a href="https://protomaps.com" target="_blank">Protomaps</a> · rendu <a href="https://github.com/maptiler/tileserver-gl" target="_blank">TileServer GL</a></footer>
-    </aside>
+    <div id="map">
+      <div id="banner" class="banner" hidden>
+        <span id="bannerText"></span> <button id="bannerGo" class="link" hidden>voir les zones</button>
+      </div>
+    </div>
   </main>
   <script src="ui/vendor/leaflet/leaflet.js"></script>
-  <script src="ui/app.js"></script>
+  <script src="ui/client.js"></script>
 </body>
 </html>

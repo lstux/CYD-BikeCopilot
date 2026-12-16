@@ -1,9 +1,11 @@
 // Serveur de tuiles BikeCopilot : interface web (choix des zones, téléchargement, aperçu) + TileServer GL.
 //
-// Un seul port (8080) : l'interface est à la racine et sous /api ; tout le reste (/styles/…/{z}/{x}/{y}.png,
+// Un seul port (8080) : les pages (/, /admin, /ui/…) et /api ; tout le reste (/styles/…/{z}/{x}/{y}.png,
 // /data/…, /fonts/…) est relayé à TileServer GL, lancé à côté sur 127.0.0.1:8081 quand une carte existe.
-// Les zones sont découpées dans la carte du monde Protomaps (données OpenStreetMap) avec `pmtiles extract`
-// (une seule archive pour toutes les zones), puis TileServer GL redémarre sur la nouvelle archive.
+// Les zones sont découpées dans la carte du monde Protomaps (données OpenStreetMap) avec `pmtiles extract`,
+// jusqu'au zoom 15. Avec la base mondiale, le monde entier est pris jusqu'au zoom 6 et les zones à partir du zoom 7 :
+// deux archives disjointes, réunies par `pmtiles merge`. Puis TileServer GL redémarre sur la nouvelle archive.
+// Pages : / (carte des tuiles du serveur, pour tout le monde) et /admin (zones, téléchargement).
 //
 // Aucune dépendance npm : modules de Node seulement. Variables d'environnement (valeurs de l'image Docker) :
 //   PORT=8080  DATA_DIR=/data  APP_DIR=/opt/bikecopilot  PMTILES_BIN=pmtiles
@@ -22,7 +24,9 @@ const APP = process.env.APP_DIR || '/opt/bikecopilot';
 const PMTILES = process.env.PMTILES_BIN || 'pmtiles';
 const TS_CMD = JSON.parse(process.env.TILESERVER_CMD || '["node","/usr/src/app/"]');
 const PUBLIC = path.join(__dirname, 'public');
-const VERSION = '1.0';
+const VERSION = '1.1';
+const MAXZOOM = 15; // données des zones ; au-delà, TileServer GL agrandit le zoom 15
+const WORLD_MAXZOOM = 6; // base mondiale
 
 const F = {
   zones: path.join(DATA, 'zones.json'),
@@ -30,6 +34,8 @@ const F = {
   region: path.join(DATA, 'region.geojson'),
   map: path.join(DATA, 'region.pmtiles'),
   tmp: path.join(DATA, 'region.tmp.pmtiles'),
+  tmpWorld: path.join(DATA, 'world.tmp.pmtiles'),
+  tmpZones: path.join(DATA, 'zones.tmp.pmtiles'),
   dry: path.join(DATA, 'dryrun.pmtiles'),
   config: path.join(DATA, 'config.json'),
 };
@@ -46,8 +52,12 @@ const writeJson = (f, v) => {
   fs.renameSync(f + '.tmp', f);
 };
 
-let settings = readJson(F.zones, { zones: [], maxzoom: 15 });
-let mapInfo = readJson(F.meta, null); // { date, builtAt, bytes, zones, maxzoom }
+function loadSettings() {
+  const s = readJson(F.zones, {});
+  return { zones: Array.isArray(s.zones) ? s.zones : [], world: s.world !== false };
+}
+let settings = loadSettings(); // { zones: [{name, bbox}], world }
+let mapInfo = readJson(F.meta, null); // { date, builtAt, bytes, world, maxzoom, zones, bboxes }
 if (mapInfo && !fs.existsSync(F.map)) mapInfo = null;
 let job = { kind: null, state: 'idle', step: '', progress: null, log: [], result: null, error: null };
 let jobChild = null;
@@ -70,7 +80,6 @@ function cleanZones(list) {
     const [w, s, e, n] = b.map(Number);
     if (![w, s, e, n].every(Number.isFinite) || w >= e || s >= n || w < -180 || e > 180 || s < -85 || n > 85)
       throw new Error('zone ' + (i + 1) + ' : rectangle invalide');
-    if (e - w > 10 || n - s > 10) throw new Error('zone ' + (i + 1) + ' : trop grande (10° au plus de côté)');
     const name = String((z && z.name) || 'Zone ' + (i + 1)).slice(0, 60);
     const r = (v) => Math.round(v * 1e5) / 1e5;
     return { name, bbox: [r(w), r(s), r(e), r(n)] };
@@ -171,9 +180,30 @@ function startJob(kind, fn) {
     });
 }
 
+// Les extractions à faire : [{ what, out, args }] (base mondiale 0-6 puis zones 7-15, ou zones 0-15)
+function parts(src, dry) {
+  const list = [];
+  if (settings.world)
+    list.push({ what: 'base mondiale', out: dry ? F.dry : F.tmpWorld,
+      args: ['--maxzoom=' + WORLD_MAXZOOM] });
+  if (settings.zones.length)
+    list.push({ what: 'zones', out: dry ? F.dry : settings.world ? F.tmpZones : F.tmp,
+      args: ['--region=' + F.region, '--minzoom=' + (settings.world ? WORLD_MAXZOOM + 1 : 0), '--maxzoom=' + MAXZOOM] });
+  return list.map((p) => Object.assign(p, { args: ['extract', src.url, p.out].concat(p.args) }));
+}
+
+function unlink(...files) {
+  for (const f of files) {
+    try {
+      fs.unlinkSync(f);
+    } catch {}
+  }
+}
+
 async function prepare() {
-  if (!settings.zones.length) throw new Error("Aucune zone : trace d'abord une zone sur la carte");
-  fs.writeFileSync(F.region, JSON.stringify(regionGeoJson(settings.zones)));
+  if (!settings.zones.length && !settings.world)
+    throw new Error("Rien à télécharger : trace une zone ou coche la base mondiale");
+  if (settings.zones.length) fs.writeFileSync(F.region, JSON.stringify(regionGeoJson(settings.zones)));
   job.step = 'Recherche de la carte du monde du jour';
   const src = await latestSource();
   log('carte du monde : ' + src.url);
@@ -182,31 +212,46 @@ async function prepare() {
 
 async function estimate() {
   const src = await prepare();
-  job.step = 'Estimation de la taille';
-  const out = await runPmtiles(['extract', src.url, F.dry, '--region=' + F.region,
-    '--maxzoom=' + settings.maxzoom, '--dry-run']);
-  try {
-    fs.unlinkSync(F.dry);
-  } catch {}
-  const tiles = (out.match(/fetching (\d+) tiles/) || [])[1];
-  return { tiles: tiles ? parseInt(tiles, 10) : null, bytes: parseSize(out), date: src.date };
+  const res = { tiles: 0, bytes: 0, date: src.date, parts: [] };
+  for (const p of parts(src, true)) {
+    job.step = 'Estimation de la taille (' + p.what + ')';
+    const out = await runPmtiles(p.args.concat(['--dry-run']));
+    unlink(F.dry);
+    const tiles = parseInt((out.match(/fetching (\d+) tiles/) || [])[1], 10);
+    const bytes = parseSize(out);
+    res.parts.push({ what: p.what, tiles: Number.isFinite(tiles) ? tiles : null, bytes });
+    res.tiles = res.tiles != null && Number.isFinite(tiles) ? res.tiles + tiles : null;
+    res.bytes = res.bytes != null && bytes != null ? res.bytes + bytes : null;
+  }
+  return res;
 }
 
 async function build() {
   const src = await prepare();
-  job.step = 'Téléchargement des zones';
-  job.progress = 0;
+  unlink(F.tmp, F.tmpWorld, F.tmpZones);
+  const list = parts(src, false);
   try {
-    fs.unlinkSync(F.tmp);
-  } catch {}
-  const out = await runPmtiles(['extract', src.url, F.tmp, '--region=' + F.region,
-    '--maxzoom=' + settings.maxzoom, '--download-threads=4']);
+    for (const p of list) {
+      job.step = 'Téléchargement (' + p.what + ')';
+      job.progress = 0;
+      await runPmtiles(p.args.concat(['--download-threads=4']));
+    }
+    if (list.length > 1) {
+      job.step = 'Assemblage';
+      job.progress = null;
+      await runPmtiles(['merge'].concat(list.map((p) => p.out), [F.tmp]));
+    } else if (list[0].out !== F.tmp) {
+      fs.renameSync(list[0].out, F.tmp);
+    }
+  } finally {
+    unlink(F.tmpWorld, F.tmpZones);
+  }
   fs.renameSync(F.tmp, F.map);
   const bytes = fs.statSync(F.map).size;
-  mapInfo = { date: src.date, builtAt: new Date().toISOString(), bytes, maxzoom: settings.maxzoom,
+  mapInfo = { date: src.date, builtAt: new Date().toISOString(), bytes, world: settings.world, maxzoom: MAXZOOM,
     zones: settings.zones.map((z) => z.name), bboxes: settings.zones.map((z) => z.bbox) };
   writeJson(F.meta, mapInfo);
-  log('carte écrite : ' + (bytes / 1e6).toFixed(1) + ' Mo' + (parseSize(out) ? '' : ''));
+  log('carte écrite : ' + (bytes / 1e6).toFixed(1) + ' Mo');
   job.step = 'Redémarrage du serveur de tuiles';
   job.progress = null;
   await restartTileserver();
@@ -291,6 +336,11 @@ function send(res, code, body, type) {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
+function send302(res, to) {
+  res.writeHead(302, { Location: to });
+  res.end();
+}
+
 function body(req) {
   return new Promise((resolve, reject) => {
     let s = '';
@@ -312,7 +362,9 @@ function state() {
   return {
     version: VERSION,
     zones: settings.zones,
-    maxzoom: settings.maxzoom,
+    world: settings.world,
+    maxzoom: MAXZOOM,
+    worldMaxzoom: WORLD_MAXZOOM,
     map: mapInfo,
     tiles: { running: !!ts, ready: tsReady },
     job: { kind: job.kind, state: job.state, step: job.step, progress: job.progress, result: job.result,
@@ -325,9 +377,7 @@ async function api(req, res, p) {
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, state());
     if (p === '/api/zones' && req.method === 'PUT') {
       const b = await body(req);
-      const zones = cleanZones(b.zones);
-      const mz = parseInt(b.maxzoom, 10);
-      settings = { zones, maxzoom: mz >= 10 && mz <= 15 ? mz : 15 };
+      settings = { zones: cleanZones(b.zones), world: b.world !== false };
       writeJson(F.zones, settings);
       return send(res, 200, state());
     }
@@ -349,8 +399,10 @@ async function api(req, res, p) {
   }
 }
 
+const PAGES = { '/': 'index.html', '/admin': 'admin.html' };
+
 function serveStatic(res, p) {
-  const f = path.normalize(path.join(PUBLIC, p === '/' ? 'index.html' : p.replace(/^\/ui\//, '')));
+  const f = path.normalize(path.join(PUBLIC, PAGES[p] || p.replace(/^\/ui\//, '')));
   if (!f.startsWith(PUBLIC)) return send(res, 403, { error: 'interdit' });
   fs.readFile(f, (err, data) => {
     if (err) return send(res, 404, 'introuvable', 'text/plain; charset=utf-8');
@@ -362,7 +414,7 @@ function proxy(req, res) {
   if (!ts || !tsReady) {
     return send(res, 503, fs.existsSync(F.map)
       ? 'Le serveur de tuiles démarre, réessaie dans quelques secondes.'
-      : "Pas encore de carte : choisis tes zones sur la page d'accueil de ce serveur.", 'text/plain; charset=utf-8');
+      : "Pas encore de carte : choisis les zones sur la page /admin de ce serveur.", 'text/plain; charset=utf-8');
   }
   const up = http.request({ host: '127.0.0.1', port: TS_PORT, method: req.method, path: req.url, headers: req.headers },
     (r) => {
@@ -376,7 +428,8 @@ function proxy(req, res) {
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0]);
   if (p.startsWith('/api/')) return api(req, res, p);
-  if (p === '/' || p.startsWith('/ui/')) return serveStatic(res, p);
+  if (p === '/admin/') return send302(res, '/admin');
+  if (PAGES[p] || p.startsWith('/ui/')) return serveStatic(res, p);
   return proxy(req, res);
 });
 

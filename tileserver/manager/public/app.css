@@ -62,4 +62,14 @@ footer a, .hint a { color: var(--sec); }
   main { flex-direction: column; height: auto; }
   #map { height: 58vh; flex: none; }
   aside { width: auto; border-left: 0; }
+  .client main { height: calc(100% - 48px); }
+  .client #map { height: auto; flex: 1; }
+  .client h1 span { display: none; }
 }
+.banner { position: absolute; z-index: 1000; top: 10px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 120px);
+  background: var(--card); color: var(--warn); border: 1px solid var(--warn); border-radius: 8px; padding: 7px 12px;
+  font-size: 13px; box-shadow: 0 2px 8px #0008; }
+#zones li.sel input { color: var(--warn); }
+.handle { background: #ffbd5e; border: 2px solid #0b1017; border-radius: 3px; cursor: grab; }
+.handle.move { background: #0b1017cc; color: #ffbd5e; border-color: #ffbd5e; border-radius: 50%; font-size: 14px;
+  line-height: 18px; text-align: center; }

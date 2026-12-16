@@ -148,7 +148,7 @@ pre { margin: 6px 0 0; padding: 10px; background: var(--code); color: var(--code
 "use strict";
 
 // --- Calcul des tuiles : mêmes formules que OSM-tiles/make_tiles.py ----------------------------
-const Z_ALL = [13, 14, 15, 16, 17];
+const Z_ALL = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
 const SD_KB_PER_TILE = 128;          // 256*256*2 octets
 const OSM_SOFT_LIMIT = 400;          // plafond par défaut de make_tiles.py (--max-tiles)
 const COLORS = ["#2fa8e0", "#e07a2f", "#3fb56b", "#c455c9", "#d6b524", "#e0465a"];
@@ -293,7 +293,7 @@ function gotoLL() {
   if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) map.setView([lat, lon], Math.max(map.getZoom(), 13));
 }
 
-$("zooms").innerHTML = Z_ALL.map(z => `<label><input type="checkbox" data-z="${z}" checked> z${z}</label>`).join("");
+$("zooms").innerHTML = Z_ALL.map(z => `<label><input type="checkbox" data-z="${z}"${activeZooms.has(z) ? " checked" : ""}> z${z}</label>`).join("");
 $("zooms").onchange = e => {
   const z = +e.target.dataset.z;
   if (e.target.checked) activeZooms.add(z); else activeZooms.delete(z);

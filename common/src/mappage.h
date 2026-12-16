@@ -19,10 +19,11 @@ TFT_eSprite band(&tft);
 TileCache tiles;
 Track track;
 
-static int mapZoomIdx = 3;
+static int mapZoomIdx = MAP_ZDEF;
 static bool mapShownLight = false;  // les tuiles affichées sont-elles celles du thème clair ?
 static int tcState = 0;             // centre des tuiles : 0 pas encore calculé, 1 trouvé, 2 absent
-static bool zoomAvail[5] = {false, false, true, true, true};
+static bool zoomAvail[MAP_NZ] = {false, false, false, false, false, false, false, true, true, true};  // sans SD : 15 à 17
+static_assert(MAP_NZ == 10, "zoomAvail : une valeur par zoom de MAP_ZOOMS");
 static float panX = 0, panY = 0;  // décalage de la vue par rapport à la position (pixels au zoom courant)
 static uint32_t lastPanMs = 0;
 static int projZ = -1;
@@ -65,7 +66,7 @@ static void mapSetZoom(int n) {
 }
 
 static int mapNextZoom(int d) {
-  for (int n = mapZoomIdx + d; n >= 0 && n < 5; n += d)
+  for (int n = mapZoomIdx + d; n >= 0 && n < MAP_NZ; n += d)
     if (zoomAvail[n]) return n;
   return -1;
 }
@@ -74,7 +75,7 @@ static void mapCycleZoom() {
   int n = mapNextZoom(+1);
   if (n < 0) {  // retour au plus petit zoom disponible
     n = 0;
-    while (n < 4 && !zoomAvail[n]) n++;
+    while (n < MAP_NZ - 1 && !zoomAvail[n]) n++;
   }
   mapSetZoom(n);
 }
@@ -157,7 +158,7 @@ static void mapUseTheme(bool light) {
   }
   mapShownLight = strstr(d, "light") != nullptr;
   int found = 0;
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < MAP_NZ; i++) {
     char z[28];
     snprintf(z, sizeof(z), "%s/%d", d, MAP_ZOOMS[i]);
     zoomAvail[i] = sdIsDir(z);
@@ -165,16 +166,16 @@ static void mapUseTheme(bool light) {
   }
   tilesNone = found == 0 && !mapPrep;
   if (mapPrep) {  // préparation : on télécharge le zoom choisi, quel qu'il soit
-    for (int i = 0; i < 5; i++) zoomAvail[i] = true;
+    for (int i = 0; i < MAP_NZ; i++) zoomAvail[i] = true;
   } else if (tilesNone) {  // rien à afficher : on laisse tout de même changer d'échelle (trace, destination)
-    for (int i = 0; i < 5; i++) zoomAvail[i] = true;
+    for (int i = 0; i < MAP_NZ; i++) zoomAvail[i] = true;
     sdListRoot();
   }
   Serial.printf("[carte] tuiles : %s, %d zoom(s)\n", d, found);
   if (!zoomAvail[mapZoomIdx]) {
     int best = -1;
-    for (int i = 0; i < 5; i++)
-      if (zoomAvail[i] && (best < 0 || abs(i - 3) < abs(best - 3))) best = i;
+    for (int i = 0; i < MAP_NZ; i++)
+      if (zoomAvail[i] && (best < 0 || abs(i - MAP_ZDEF) < abs(best - MAP_ZDEF))) best = i;
     if (best >= 0) mapZoomIdx = best;
   }
   mapForce = true;
@@ -382,7 +383,7 @@ static void renderMapPage(uint32_t now) {
   }
   {  // échelle : plus grande longueur « ronde » qui tient dans 72 px
     float mpp = 156543.034f * cosf((float)clat * 0.017453292f) / (float)(1 << z);
-    static const int NICE[] = {10, 20, 50, 100, 200, 500, 1000, 2000, 5000};
+    static const int NICE[] = {10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000};
     v.scaleM = NICE[0];
     for (int n : NICE) if (n / mpp <= 72.0f) v.scaleM = n;
     v.scalePx = (int)(v.scaleM / mpp + 0.5f);

@@ -27,7 +27,7 @@ python3 OSM-tiles/make_tiles.py --bbox LAT1 LON1 LAT2 LON2 --zoom 13 14 15 16 17
 
 `--offline` convertit seulement ce qui est dans le cache, `--force` réécrit les `.raw` existants. Le plafond `--max-tiles` ne compte que les tuiles **à télécharger** ; le [règlement des serveurs OSM](https://operations.osmfoundation.org/policies/tiles/) interdit le téléchargement massif et l'usage hors ligne (le script prévient quand il les utilise) : préférer `--server` (ci-dessous), un fournisseur qui l'autorise (`--style NOM --url 'https://…/{z}/{x}/{y}.png'`) ou `--png-dir`.
 
-**Choisir les zones : `OSM-tiles/tiles-manager.html`.** Page autonome (Leaflet) : on dessine des rectangles ou on charge un GPX, on coche les zooms 13 à 17, et elle affiche le nombre de tuiles et la taille sur la SD, puis les commandes `make_tiles.py` à copier (téléchargement + conversion, et reconversion depuis le cache). Elle ne télécharge aucune tuile : c'est le script qui le fait. Le fond de la page vient d'OSM, qui demande un Referer ; si la carte reste grise, servez la page en local :
+**Choisir les zones : `OSM-tiles/tiles-manager.html`.** Page autonome (Leaflet) : on dessine des rectangles ou on charge un GPX, on coche les zooms (8 à 17 ; 13 à 17 cochés au départ), et elle affiche le nombre de tuiles et la taille sur la SD, puis les commandes `make_tiles.py` à copier (téléchargement + conversion, et reconversion depuis le cache). Elle ne télécharge aucune tuile : c'est le script qui le fait. Le fond de la page vient d'OSM, qui demande un Referer ; si la carte reste grise, servez la page en local :
 
 ```
 python3 -m http.server -d OSM-tiles 8000     # puis http://localhost:8000/tiles-manager.html
@@ -49,7 +49,11 @@ Le règlement de tile.openstreetmap.org interdit de garder ses tuiles pour un us
 
 ```
 python3 OSM-tiles/make_tiles.py --gpx route.gpx --zoom 13 14 15 16 17 --server http://localhost:8080 --upload bikecopilot-onx.local
+# une région entière en vue d'ensemble (zooms 8 à 12 : quelques dizaines de Mo pour un département)
+python3 OSM-tiles/make_tiles.py --bbox 47.0 -1.2 47.9 0.2 --zoom 8 9 10 11 12 --server http://localhost:8080 --out sd/
 ```
+
+Une tuile fait 128 Ko sur la SD quel que soit le zoom (`.raw` non compressé) et leur nombre est multiplié par 4 à chaque zoom : les zooms 8 à 14 sur une région, 15 à 17 le long des parcours (`--gpx`).
 
 Les tuiles arrivent déjà au thème (pas de recoloration), sans limite ni délai ; les originales sont gardées dans `tiles_src/server-dark|light/`.
 

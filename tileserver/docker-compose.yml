@@ -1,14 +1,15 @@
-# Serveur de tuiles pour le mode Préparation des cartes BikeCopilot (et make_tiles.py --server).
-#   1. ./region.sh -0.75,47.35,-0.35,47.6        (découpe ta région de la carte du monde Protomaps)
-#   2. docker compose up -d
-#   3. http://<ip-du-PC>:8080  (aperçu dans un navigateur)
-# Tuiles : http://<ip>:8080/styles/bikecopilot-dark/{z}/{x}/{y}.png (et bikecopilot-light)
+# Serveur de tuiles BikeCopilot.
+#   docker compose up -d --build
+#   puis, dans un navigateur : http://<ip-du-PC>:8080  (choix des zones, téléchargement, aperçu)
+# Les zones et la carte téléchargée sont dans le volume « tiles » (gardés quand on met l'image à jour).
 services:
   tileserver:
-    image: maptiler/tileserver-gl:latest
+    build: .
+    image: bikecopilot-tileserver
     restart: unless-stopped
     ports:
       - "8080:8080"
     volumes:
-      - ./:/data:ro
-    command: ["--config", "/data/config.json", "--port", "8080"]
+      - tiles:/data
+volumes:
+  tiles:

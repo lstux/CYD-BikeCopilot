@@ -45,7 +45,7 @@ Sur la CYD et l'ONX2432G028, page Système → **Préparer** : la carte se conne
 
 ## Ton serveur de tuiles : `--server`
 
-Le règlement de tile.openstreetmap.org interdit de garder ses tuiles pour un usage hors ligne, ce que font ce script et les cartes. Le dossier [tileserver/](../tileserver/README.md) monte un serveur à la maison (Docker : données OpenStreetMap découpées par Protomaps, rendu par TileServer GL, aux couleurs des thèmes) :
+Le règlement de tile.openstreetmap.org interdit de garder ses tuiles pour un usage hors ligne, ce que font ce script et les cartes. Le dossier [tileserver/](../tileserver/README.md) monte un serveur à la maison (Docker, avec une page web pour choisir les zones : données OpenStreetMap découpées par Protomaps, rendu par TileServer GL, aux couleurs des thèmes) :
 
 ```
 python3 OSM-tiles/make_tiles.py --gpx route.gpx --zoom 13 14 15 16 17 --server http://localhost:8080 --upload bikecopilot-onx.local

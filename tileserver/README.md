@@ -1,36 +1,47 @@
 # tileserver — ton serveur de tuiles pour BikeCopilot
 
-Les serveurs d'OpenStreetMap interdisent de garder leurs tuiles pour s'en servir hors ligne ([règlement](https://operations.osmfoundation.org/policies/tiles/)) : le mode Préparation des cartes et `make_tiles.py --server` téléchargent donc depuis **ton** serveur, sur un PC (ou un Pi 4/5) à la maison.
+Les serveurs d'OpenStreetMap interdisent de garder leurs tuiles pour s'en servir hors ligne ([règlement](https://operations.osmfoundation.org/policies/tiles/)) : le mode Préparation des cartes (CYD, ONX2432G028, et la T-HMI de FPVTools) et `make_tiles.py --server` téléchargent donc depuis **ton** serveur, sur un PC (ou un Raspberry Pi 4/5 en 64 bits) à la maison.
 
-Les tuiles ne se téléchargent pas toutes faites : on part des **données** OpenStreetMap (libres, licence ODbL), prédécoupées en tuiles vectorielles par [Protomaps](https://docs.protomaps.com/basemaps/downloads), et [TileServer GL](https://github.com/maptiler/tileserver-gl) les dessine en PNG 256 × 256, directement aux couleurs des thèmes sombre et clair des cartes (pas de recoloration sur la carte).
-
-## Mise en route (Docker)
+Tout est dans une image Docker, avec une interface web :
 
 ```sh
 cd tileserver
-./region.sh -0.75,47.35,-0.35,47.6      # ta région : LON_MIN,LAT_MIN,LON_MAX,LAT_MAX (ici Angers)
-docker compose up -d
+docker compose up -d --build
 ```
 
-- `region.sh` découpe la région dans la carte du monde Protomaps du jour (seule la région est téléchargée, quelques dizaines de Mo pour une agglomération, zooms 0 à 15) et l'écrit dans `data/region.pmtiles`. Pour un département, une région : plus grand rectangle, même commande. Pour mettre à jour : relancer, puis `docker compose restart`.
-- Aperçu : `http://<ip-du-PC>:8080` dans un navigateur.
-- Tuiles : `http://<ip>:8080/styles/bikecopilot-dark/{z}/{x}/{y}.png` et `…/bikecopilot-light/…`. Au-delà du zoom 15, TileServer GL dessine à partir des données du zoom 15 : les zooms 16 et 17 restent nets.
+puis, dans un navigateur : **`http://<ip-du-PC>:8080`**.
 
-## Côté cartes
+<img src="../docs/tileserver-ui.png" width="720" alt="Interface du serveur de tuiles">
 
-- **Mode Préparation** (CYD, ONX2432G028) : un fichier `/tiles.url` à la racine de la SD, une ligne avec l'adresse du serveur, par exemple `http://192.168.1.20:8080`. La carte doit être sur le même réseau que le PC (ou le serveur joignable depuis le partage de connexion du téléphone). Voir le README de chaque carte.
-- **Depuis l'ordinateur** : `python3 OSM-tiles/make_tiles.py --gpx route.gpx --zoom 13 14 15 16 17 --server http://localhost:8080` écrit `sd/tiles_dark` et `sd/tiles_light` (sans limite ni délai : c'est ton serveur), `--upload` les envoie à la carte comme d'habitude.
-- `/tiles.url` accepte aussi un modèle complet : `{theme}` y est remplacé par `dark` ou `light` (tuiles déjà au thème) ; sans `{theme}`, les tuiles sont supposées aux couleurs OSM et recolorées sur la carte (pour un fournisseur qui autorise l'usage hors ligne). Les serveurs d'OpenStreetMap sont refusés.
+1. **Zones** : trace un rectangle sur la carte (✏️ *Tracer une zone*, puis glisser), ou prends la vue affichée. Nomme-les, supprime-les ; elles sont gardées.
+2. **Estimer la taille** (facultatif), puis **Télécharger** : les zones sont découpées dans la carte du monde [Protomaps](https://docs.protomaps.com/basemaps/downloads) du jour (données OpenStreetMap, licence ODbL ; seules tes zones sont téléchargées, quelques Mo à quelques dizaines de Mo par agglomération), puis le serveur de tuiles redémarre sur la nouvelle carte. La progression s'affiche.
+3. **Aperçu** : les tuiles sombres ou claires par-dessus la carte, telles que les cartes les recevront.
+4. **Pour les cartes** : l'adresse à mettre dans `/tiles.url` à la racine de la SD (bouton *Copier*). Ouvre la page avec l'adresse IP du PC, pas `localhost`.
+
+Après un ajout ou une suppression de zone : **Mettre à jour la carte** (la page le signale). Même bouton pour reprendre les données du jour.
+
+## Ce que font les cartes avec
+
+- **Mode Préparation** (CYD, ONX2432G028, T-HMI) : `/tiles.url` contient `http://<ip-du-PC>:8080` ; les tuiles regardées sur la carte sont téléchargées, déjà au thème. La carte doit être sur le même réseau que le PC.
+- **Depuis l'ordinateur** : `python3 OSM-tiles/make_tiles.py --gpx route.gpx --zoom 13 14 15 16 17 --server http://<ip>:8080` écrit `sd/tiles_dark` et `sd/tiles_light` (sans limite ni délai), `--upload` les envoie à la carte.
+- Adresses des tuiles : `http://<ip>:8080/styles/bikecopilot-dark/{z}/{x}/{y}.png` (et `bikecopilot-light`), 256 × 256. Les données vont jusqu'au zoom 15 ; au-delà, le serveur dessine à partir du zoom 15 (zooms 16 et 17 nets).
+
+## Docker, mise à jour, sauvegarde
+
+- Les zones et la carte téléchargée sont dans le volume Docker `tiles` : elles restent quand on reconstruit l'image (`git pull && docker compose up -d --build`).
+- `docker compose logs -f` : journal (téléchargement, serveur de tuiles).
+- Images de base : `maptiler/tileserver-gl` (amd64, arm64) et `pmtiles` compilé pendant la construction. Il faut Internet pour construire l'image et pour télécharger les zones ; ensuite les tuiles sont servies sans réseau extérieur (le fond de carte de l'interface, lui, vient d'OpenStreetMap, pour choisir les zones).
 
 ## Fichiers
 
 | Fichier | Rôle |
 |---|---|
-| `docker-compose.yml`, `config.json` | TileServer GL : styles `bikecopilot-dark` / `-light`, données `data/region.pmtiles` |
+| `Dockerfile`, `docker-compose.yml` | l'image : TileServer GL + `pmtiles` + le gestionnaire |
+| `manager/server.js` | gestionnaire (Node, sans dépendance) : interface, API (`/api/state`, `/api/zones`, `/api/estimate`, `/api/build`), lance `pmtiles extract` et TileServer GL, relaie les tuiles sur le même port |
+| `manager/public/` | interface web (Leaflet 1.9.4 inclus, licence BSD-2) |
 | `styles/*.json` | styles MapLibre générés par `make_styles.mjs` (couleurs des thèmes de `make_tiles.py`, traits épaissis pour l'écran de 2,8″, pas d'icônes, noms en français) |
-| `make_styles.mjs` | `npm install && node make_styles.mjs` pour changer les couleurs (style de base : `@protomaps/basemaps`) |
+| `make_styles.mjs` | `npm install && node make_styles.mjs` pour changer les couleurs (style de base : `@protomaps/basemaps`), puis reconstruire l'image |
 | `fonts/` | glyphes Noto Sans Regular (latin), licence OFL |
-| `region.sh` | découpe d'une région (commande `pmtiles`, ou son image Docker) |
-| `test/` | essai sans Docker ni vraie carte : `sh tileserver/test/render.sh` (région inventée, TileServer GL par npm) |
+| `test/local.sh` | essai complet sans Docker ni réseau (région inventée, faux `pmtiles`, TileServer GL par npm) ; la CI construit l'image et fait un vrai téléchargement d'une petite zone |
 
-Attribution à afficher : © OpenStreetMap (les cartes l'affichent déjà), Protomaps.
+Attribution : © OpenStreetMap (les cartes l'affichent déjà), Protomaps.

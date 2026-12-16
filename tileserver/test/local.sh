@@ -1,7 +1,7 @@
 #!/bin/sh
 # Essai complet sans Docker ni réseau : région inventée, faux pmtiles, TileServer GL installé par npm, gestionnaire.
 #   sh tileserver/test/local.sh [DOSSIER]   (pip install mapbox-vector-tile pmtiles ; npm ; xvfb-run ; curl)
-# Lance le gestionnaire sur http://localhost:8095, crée une zone, télécharge, récupère deux tuiles PNG.
+# Lance le gestionnaire sur http://localhost:8095, crée une zone (+ base mondiale), télécharge, récupère deux tuiles PNG.
 set -e
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-/tmp/tileserver-test}
@@ -20,7 +20,7 @@ trap 'kill $PID 2>/dev/null; pkill -f "$OUT/npm/node_modules/.bin/tileserver-gl"
 sleep 3
 U=http://localhost:8095
 curl -sf -X PUT -H 'Content-Type: application/json' \
-  -d '{"zones":[{"name":"Essai","bbox":[-0.58,47.45,-0.52,47.49]}],"maxzoom":15}' $U/api/zones >/dev/null
+  -d '{"zones":[{"name":"Essai","bbox":[-0.58,47.45,-0.52,47.49]}],"world":true}' $U/api/zones >/dev/null
 curl -sf -X POST $U/api/build >/dev/null
 for i in $(seq 1 60); do
   sleep 1

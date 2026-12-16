@@ -1,5 +1,11 @@
 #!/bin/bash
-# Faux « pmtiles » pour test/local.sh : imite la sortie de « pmtiles extract » et copie la région inventée.
+# Faux « pmtiles » pour test/local.sh : imite la sortie de « pmtiles extract » et copie la région inventée
+# (« merge » : copie elle aussi, dans le dernier argument).
+if [ "$1" = merge ]; then
+  for out; do :; done
+  cp "$SYNTH_PMTILES" "$out"
+  exit 0
+fi
 out="$3"
 if [[ "$*" == *--dry-run* ]]; then
   echo "fetching 700 tiles, 12 chunks, 9 requests"

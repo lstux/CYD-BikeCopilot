@@ -19,10 +19,11 @@ jobs:
         run: |
           docker run -d --name ts -p 8080:8080 bikecopilot-tileserver
           for i in $(seq 1 30); do curl -sf localhost:8080/api/state >/dev/null && break; sleep 1; done
-          curl -sf localhost:8080/ | grep -q "serveur de tuiles"
-          # une petite zone (centre d'Angers), données jusqu'au zoom 14 pour aller vite
+          curl -sf localhost:8080/ | grep -q "BikeCopilot · carte"
+          curl -sf localhost:8080/admin | grep -q "serveur de tuiles"
+          # une petite zone (centre d'Angers) et la base mondiale (zooms 0 à 6, ≈ 45 Mo) : deux extractions + merge
           curl -sf -X PUT -H 'Content-Type: application/json' \
-            -d '{"zones":[{"name":"CI","bbox":[-0.56,47.465,-0.545,47.475]}],"maxzoom":14}' localhost:8080/api/zones
+            -d '{"zones":[{"name":"CI","bbox":[-0.56,47.465,-0.545,47.475]}],"world":true}' localhost:8080/api/zones
           curl -sf -X POST localhost:8080/api/estimate >/dev/null
           for i in $(seq 1 120); do S=$(curl -sf localhost:8080/api/state); echo "$S" | grep -q '"state":"running"' || break; sleep 2; done
           echo "$S" | python3 -c "import json,sys; j=json.load(sys.stdin)['job']; print(j); assert j['state']=='done', j"
@@ -33,6 +34,9 @@ jobs:
             curl -sf -o $t.png localhost:8080/styles/bikecopilot-$t/16/32667/22924.png
             file $t.png | grep -q "PNG image data, 256 x 256"
           done
+          # base mondiale : une tuile du zoom 3 (Europe)
+          curl -sf -o world.png localhost:8080/styles/bikecopilot-dark/3/4/2.png
+          file world.png | grep -q "PNG image data, 256 x 256"
       - name: Journal du conteneur
         if: always()
         run: docker logs ts 2>&1 | tail -80

@@ -1,6 +1,6 @@
 # Serveur de tuiles BikeCopilot.
 #   docker compose up -d --build
-#   puis, dans un navigateur : http://<ip-du-PC>:8080  (choix des zones, téléchargement, aperçu)
+#   puis, dans un navigateur : http://<ip-du-PC>:8080/admin  (choix des zones, téléchargement) ; http://<ip-du-PC>:8080 : la carte
 # Les zones et la carte téléchargée sont dans le volume « tiles » (gardés quand on met l'image à jour).
 services:
   tileserver:

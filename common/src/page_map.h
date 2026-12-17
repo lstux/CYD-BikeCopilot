@@ -11,7 +11,10 @@ using namespace gfx;
 
 static const int MAP_Y0 = 0, MAP_H = 240, BAND_H = 20;  // carte plein écran, composée en 12 bandes
 static const int MAP_CX = 160, MAP_CY = 150;                  // la position est dans le tiers bas : on voit devant
-static const uint8_t MAP_ZOOMS[5] = {13, 14, 15, 16, 17};
+static constexpr uint8_t MAP_ZOOMS[] = {8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
+static constexpr int MAP_NZ = sizeof(MAP_ZOOMS) / sizeof(MAP_ZOOMS[0]);
+static constexpr int MAP_ZDEF = 8;  // index du zoom 16, celui de départ
+static_assert(MAP_ZOOMS[MAP_ZDEF] == 16, "MAP_ZDEF : index du zoom 16");
 static const uint16_t MAP_BG = RGB565(10, 15, 20);
 static const uint16_t MAP_BG_LIGHT = RGB565(236, 238, 240);  // fond (tuile absente) du thème clair
 static const uint16_t MAP_BLUE = RGB565(42, 107, 255);

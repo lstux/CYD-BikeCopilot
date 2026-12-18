@@ -16,3 +16,6 @@ if python3 -c "import PIL, numpy" 2>/dev/null; then
 else
   echo "recoloration : test sauté (pip install pillow numpy)"
 fi
+# Vérification des tuiles à destination et sur la route
+g++ -std=gnu++11 -O1 -Wall -Wextra -Wno-unused-function -I"$HERE/../src" "$HERE/tilecheck_test.cpp" -o "$OUT-check"
+"$OUT-check"

@@ -191,6 +191,7 @@ static float etaSpeedKmh() {
 bool sdOk = false;  // carte SD montée (boardSdBegin)
 #include "maptheme.h"
 #include "mappage.h"
+#include "routecheck.h"
 
 static void setDestPoint(double la, double lo) {
   destLat = la;
@@ -220,6 +221,7 @@ static void chooseDest(int mode, double la = 0, double lo = 0, const char *name 
   }
   cfg.save();
   updateDestination();
+  rc::request();  // tuiles à destination et sur la route : bilan dans un instant
 }
 
 static void setHome(double la, double lo) {
@@ -1612,6 +1614,10 @@ void loop() {
   handlePhoneMessages();
   phoneTick(millis());
   weatherTick(millis());
+  {
+    phone::Notif tn;
+    if (rc::tick(millis(), tn)) showBanner(tn);
+  }
 #ifdef BOARD_HAS_OTA
   fwup::tick(millis());
   if (page == 5) sys::loop();

@@ -15,6 +15,7 @@ Ce qui est prévu et pas encore fait, dans l'ordre envisagé. Mis à jour à cha
 - [ ] **Mode Préparation** (CYD, ONX2432G028) : à essayer avec le serveur `tileserver/` : mémoire libre sur la CYD, vitesse par tuile, rendu des styles sur l'écran.
 
 ## Fait récemment
+- Vérification des tuiles à destination (zooms 12, 14, 16, rayon 1,5 km) et sur la route (zooms 12 et 14, couloir de 1 km) quand on choisit une destination ou une trace : bilan en pastille, manquantes proposées au mode Préparation (`common/src/tilecheck.h`, `routecheck.h`). À essayer sur les cartes.
 - Serveur de tuiles perso (`tileserver/` : Protomaps + TileServer GL, styles aux couleurs des thèmes) : source du mode Préparation (`/tiles.url`) et de `make_tiles.py --server`. Les serveurs d'OpenStreetMap, qui interdisent l'usage hors ligne, ne sont plus utilisés par les cartes.
 - Mode Préparation : tuiles OSM téléchargées par la carte en Wi-Fi pendant qu'on regarde la carte, recolorées au thème (CYD, ONX2432G028).
 - Appairage Bluetooth chiffré (code affiché par la carte, option « appairage obligatoire ») ; Wi-Fi accepté seulement chiffré.

@@ -68,6 +68,8 @@ class Track {
 
   bool valid() const { return n_ >= 2; }
   int count() const { return n_; }
+  double latAt(int i) const { return lat_[i]; }
+  double lonAt(int i) const { return lon_[i]; }
   double destLat() const { return lat_[n_ - 1]; }
   double destLon() const { return lon_[n_ - 1]; }
   double midLat() const { return lat_[n_ / 2]; }

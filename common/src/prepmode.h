@@ -15,7 +15,16 @@ namespace prepm {
 static bool on = false;
 static uint32_t retryAt = 0, lastRefresh = 0;
 
-static void hook(const prep::TileXY *t, int n) { tdl::want(t, n); }
+// Les tuiles de l'écran d'abord, puis (s'il reste de la place) celles qui manquent à destination et sur la route
+static void hook(const prep::TileXY *t, int n) {
+  prep::TileXY all[prep::Queue::WANT];
+  int k = 0;
+  for (int i = 0; i < n && k < prep::Queue::WANT; i++) all[k++] = t[i];
+  int room = prep::Queue::WANT - k;
+  if (room > 8) room = 8;
+  if (room > 0) k += rc::scan.offer(rc::has, nullptr, all + k, room);
+  tdl::want(all, k);
+}
 
 // Lit /tiles.url (modèle d'adresse dans out). false : why dit quoi faire.
 static bool server(char *out, size_t n, const char **why) {

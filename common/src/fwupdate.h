@@ -138,6 +138,12 @@ static bool check() {
 // Télécharge et installe la version publiée, puis redémarre. progress(pourcentage) est appelée pendant
 // l'écriture. Ne revient qu'en cas d'échec (voir info.err) : le firmware actuel reste en place.
 static bool install(void (*progress)(int pct)) {
+#ifdef ESPOS_APP
+  // L'autre emplacement de la flash contient EspOS : ne jamais écrire dessus.
+  (void)progress;
+  snprintf(info.err, sizeof(info.err), "mise à jour par EspOS");
+  return false;
+#else
   if (!info.checked && !check()) return false;
   WiFiClientSecure tls;
   HTTPClient http;
@@ -183,6 +189,7 @@ static bool install(void (*progress)(int pct)) {
   delay(500);
   ESP.restart();
   return true;
+#endif
 }
 
 }  // namespace fwup

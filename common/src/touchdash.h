@@ -270,6 +270,7 @@ static void dispSave() {
 
 #include "settingspage.h"
 #ifdef BOARD_HAS_OTA
+#include "espos.h"
 #include "prepmode.h"
 #include "syspage.h"
 #endif
@@ -1324,7 +1325,14 @@ static void handleTouch() {
   }
 #ifdef BOARD_HAS_OTA
   if (e == TE_TAP && page == 5) {
-    if (sys::tap(touch.x, touch.y) == sys::A_FLIP) {  // orientation suivante : nouvel étalonnage
+    int a = sys::tap(touch.x, touch.y);
+#ifdef ESPOS_APP
+    if (a == sys::A_QUIT) {  // le trajet en cours est enregistré avant de partir
+      logger.finish();
+      espos::quit();
+    }
+#endif
+    if (a == sys::A_FLIP) {  // orientation suivante : nouvel étalonnage
       dispIdx = (dispIdx + 1) % DISP_N;
       dispSave();
       dispApply();
@@ -1540,6 +1548,9 @@ static void renderSlow() {
 
 void setup() {
   Serial.begin(115200);
+#ifdef ESPOS_APP
+  espos::begin();  // avant tout le reste : même après un plantage, la carte revient à EspOS
+#endif
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   cfg.load();
 #ifdef BOARD_HAS_OTA

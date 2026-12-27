@@ -3,6 +3,7 @@
 // s'éteint en quittant la page. Inclus par touchdash.h (utilise tft, col::, BLE_NAME_PREFIX).
 #pragma once
 #include "hud.h"
+#include "espos.h"
 #include "wifinet.h"
 #include "fwupdate.h"
 #include "sdweb.h"
@@ -19,7 +20,12 @@ static wnet::State shown = wnet::OFF;
 static const int ROW_H = 22;
 static const int GA_Y = 21, GB_Y = 102, GC_Y = 161;  // titres des groupes
 static const int MSG_Y = 197;
-enum Action { A_NONE, A_FLIP };
+enum Action { A_NONE, A_FLIP, A_QUIT };
+#ifdef ESPOS_APP
+static const Pending AFTER_SETUP = P_NONE;   // pas de mise à jour par le site
+#else
+static const Pending AFTER_SETUP = P_CHECK;  // réseau configuré : vérification directe
+#endif
 
 static Surf screen() { return onScreen(tft, col::BG); }
 
@@ -70,6 +76,12 @@ static void drawMain() {
   row(s, y, true, false, "Installée", BC_FW_VERSION, col::SEC);
   if (fi.pending) text(withBg(s, col::CARD), FONT_M9, 307, y + ROW_H / 2 + 4, "à valider", col::AMBER, AL_R);
   y += ROW_H;
+#ifdef ESPOS_APP
+  row(s, y, false, false, "Mise à jour", "remplacer le .bin dans /sd/bin", col::SEC);
+  y += ROW_H;
+  row(s, y, false, true, "EspOS", espos::hasOs ? "" : "absent", col::SEC);
+  button(s, 307, y + ROW_H / 2, 70, "Quitter", true, espos::hasOs && !prepm::on);
+#else
   const char *pub = fi.checked ? fi.latest : "pas encore vérifiée";
   row(s, y, false, false, "Publiée", pub, fi.checked && fi.differs ? col::ACCENT : col::SEC);
   if (fi.checked && !fi.differs) text(withBg(s, col::CARD), FONT_M9, 307, y + ROW_H / 2 + 4, "à jour", col::OK, AL_R);
@@ -78,6 +90,7 @@ static void drawMain() {
   bool canInstall = fi.checked && fi.differs;
   button(s, 307, y + ROW_H / 2, 70, "Installer", true, canInstall);
   button(s, 307 - 78, y + ROW_H / 2, 70, "Vérifier", !canInstall);
+#endif
   // --- Wi-Fi ---
   text(s, FONT_S9, 12, GB_Y + 8, "WI-FI (ALLUMÉ À LA DEMANDE)", col::SEC, AL_L, 1);
   card(s, 5, GB_Y + 11, 310, 2 * ROW_H, 11, col::CARD, col::BORDER);
@@ -202,7 +215,7 @@ static void wifiPrep() {
 static void bleBack() {
   if (bleLinkStopped()) {
     delay(200);
-    ESP.restart();
+    espos::restart();
   }
 }
 
@@ -322,11 +335,15 @@ static int tap(int x, int y) {
     return A_NONE;
   }
   if (y >= r3 && y < r3 + ROW_H) {
+#ifdef ESPOS_APP
+    if (x >= 237 && espos::hasOs) return A_QUIT;
+#else
     if (x >= 237) {
       if (fwup::info.checked && fwup::info.differs) needWifi(P_INSTALL);
     } else if (x >= 159) {
       needWifi(P_CHECK);
     }
+#endif
   } else if (y >= r5 && y < r5 + ROW_H) {
     if (x >= 237 && wnet::saved()) {
       wnet::off();
@@ -334,7 +351,7 @@ static int tap(int x, int y) {
       setMsg("Réseau oublié");
       draw();
     } else if (x >= 159 && x < 237) {
-      pending = P_CHECK;  // une fois configuré : vérification directe
+      pending = AFTER_SETUP;
       wifiPrep();
       setMsg("Recherche des réseaux…", col::TXT);
       drawMessage();
@@ -374,6 +391,14 @@ static void loop() {
     }
     draw();
   }
+#ifdef ESPOS_APP
+  if (wnet::state == wnet::ONLINE && pending == P_NONE && !prepm::on) {  // réseau configuré : rien d'autre à faire
+    wnet::off();
+    setMsg("Réseau enregistré", col::OK);
+    draw();
+    return;
+  }
+#endif
   if (wnet::state != wnet::ONLINE || pending == P_NONE) return;
   Pending p = pending;
   pending = P_NONE;

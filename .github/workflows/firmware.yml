@@ -49,6 +49,9 @@ jobs:
           - name: onx2432g028
             dir: ONX2432G028
             env: dashboard
+          - name: onx2432g028-espos
+            dir: ONX2432G028
+            env: espos
           - name: cyd
             dir: CYD
             env: dashboard

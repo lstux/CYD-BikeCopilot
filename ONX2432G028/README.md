@@ -29,6 +29,20 @@ Dernière page (**Système**, après les Réglages) : version installée, versio
 - Version : la CI inscrit la date et le commit (ex. `2026.12.12-746af61`), la même valeur que dans le manifest du site. Une compilation locale s'appelle `dev` et voit donc toujours une version « publiée » différente.
 - L'adresse du site est `UPDATE_URL` dans `config.h` : à changer si le dépôt est renommé.
 
+## Lancer BikeCopilot depuis EspOS
+
+L'environnement `espos` produit la même appli, à lancer depuis [EspOS](https://github.com/lstux/EspOS) installé sur la carte :
+1. `pio run -d ONX2432G028 -e espos` (ou l'artefact `firmware-onx2432g028-espos` de la CI), puis copier `firmware.bin` sur la SD sous le nom `/bin/bikecopilot.bin`.
+2. Dans EspOS, ouvrir l'app `bikecopilot` (ou `app run /sd/bin/bikecopilot.bin`). La carte redémarre sur BikeCopilot.
+
+Différences avec le firmware normal (code dans `common/src/espos.h`) :
+- **Retour à EspOS** : page Système → *Quitter*, ou n'importe quel reset ou coupure de courant. Le trajet en cours est enregistré par *Quitter*.
+- **Pas de mise à jour par le site** : elle écrirait par-dessus EspOS. Pour mettre à jour, remplacer le `.bin` sur la SD.
+- Après *Transfert* ou *Préparer*, la carte redémarre dans BikeCopilot, comme avant.
+- Les téléphones appairés sont rangés à part des claviers et manettes d'EspOS.
+
+**Ne pas lancer le `.bin` normal depuis EspOS** : un reset n'y ramènerait pas, et *Installer* effacerait EspOS.
+
 ## Mode Transfert : la carte SD par le Wi-Fi
 
 Page Système → ligne *Réseau* → **Transfert**. La carte se connecte au réseau enregistré (ou crée son propre point d'accès `BikeCopilot-ONX-XXXX` s'il n'y en a pas, ou s'il est absent) et affiche son adresse et un QR code.

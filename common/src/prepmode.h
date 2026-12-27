@@ -109,7 +109,7 @@ static void finish() {
   Serial.println("[prépa] terminée");
   if (bleLinkStopped()) {
     delay(200);
-    ESP.restart();
+    espos::restart();
   }
   mapUseTheme(mapLight);  // zooms disponibles d'après la SD
   mapForce = true;
